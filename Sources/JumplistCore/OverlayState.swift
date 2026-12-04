@@ -9,9 +9,6 @@ public enum OverlayEffect: Equatable, Sendable {
     case reorder(Int32, delta: Int)
 }
 
-/// Placeholder; Task 5 fills this in.
-public struct TagPrompt: Equatable, Sendable {}
-
 public enum OverlayMode: Equatable, Sendable {
     case normal
     case filter(query: String)
@@ -19,14 +16,14 @@ public enum OverlayMode: Equatable, Sendable {
 }
 
 public struct OverlayState: Equatable, Sendable {
-    public private(set) var mode: OverlayMode = .normal
-    public private(set) var col: Int = 0
-    public private(set) var row: Int = 0
+    public internal(set) var mode: OverlayMode = .normal
+    public internal(set) var col: Int = 0
+    public internal(set) var row: Int = 0
 
-    private var columns: [Column]
-    private var groupNames: [String]
-    private var count: Int?
-    private var gPending = false
+    var columns: [Column]
+    var groupNames: [String]
+    var count: Int?
+    var gPending = false
 
     public init(columns: [Column], groupNames: [String], selecting pid: Int32?) {
         self.columns = columns
@@ -44,7 +41,10 @@ public struct OverlayState: Equatable, Sendable {
         return nil
     }
 
-    public var visibleColumns: [Column] { columns }
+    public var visibleColumns: [Column] {
+        if case .filter(let query) = mode { return filteredColumns(query: query).map(\.column) }
+        return columns
+    }
 
     public var selectedPID: Int32? {
         let cols = visibleColumns
@@ -57,7 +57,8 @@ public struct OverlayState: Equatable, Sendable {
     public mutating func handle(_ key: OverlayKey) -> OverlayEffect? {
         switch mode {
         case .normal: return handleNormal(key)
-        case .filter, .tag: return nil  // Task 5
+        case .filter(let q): return handleFilter(key, query: q)
+        case .tag(let p): return handleTag(key, prompt: p)
         }
     }
 
@@ -65,7 +66,7 @@ public struct OverlayState: Equatable, Sendable {
         let pid = selectedPID
         columns = newColumns
         groupNames = newNames
-        if let pid, let pos = Self.position(of: pid, in: newColumns) {
+        if let pid, let pos = Self.position(of: pid, in: visibleColumns) {
             col = pos.col
             row = pos.row
             return
@@ -73,13 +74,13 @@ public struct OverlayState: Equatable, Sendable {
         clampPosition()
     }
 
-    private mutating func clampPosition() {
+    mutating func clampPosition() {
         let cols = visibleColumns
         col = cols.isEmpty ? 0 : min(max(col, 0), cols.count - 1)
         row = cols.isEmpty ? 0 : min(max(row, 0), max(cols[col].items.count - 1, 0))
     }
 
-    private mutating func moveColumn(to target: Int, row newRow: Int? = nil) {
+    mutating func moveColumn(to target: Int, row newRow: Int? = nil) {
         let cols = visibleColumns
         guard !cols.isEmpty else { return }
         col = min(max(target, 0), cols.count - 1)
@@ -87,7 +88,7 @@ public struct OverlayState: Equatable, Sendable {
         clampPosition()
     }
 
-    private mutating func moveRow(by delta: Int) {
+    mutating func moveRow(by delta: Int) {
         let cols = visibleColumns
         guard cols.indices.contains(col) else { return }
         row = min(max(row + delta, 0), max(cols[col].items.count - 1, 0))
@@ -150,7 +151,9 @@ public struct OverlayState: Equatable, Sendable {
             case "H": return selectedPID.map { .moveGroup($0, delta: -1) }
             case "J": return selectedPID.map { .reorder($0, delta: 1) }
             case "K": return selectedPID.map { .reorder($0, delta: -1) }
-            default: break  // "/" and "t" arrive with Task 5
+            case "/": mode = .filter(query: "")
+            case "t": beginTag()
+            default: break
             }
             return nil
         }

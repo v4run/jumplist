@@ -23,7 +23,9 @@ public func overlayKey(keyCode: UInt16, characters: String?, control: Bool) -> O
         default: return nil
         }
     }
-    guard let ch = characters?.first, !ch.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else {
+    guard let ch = characters?.first,
+          !ch.unicodeScalars.contains(where: { (0xF700...0xF8FF).contains($0.value) }),
+          !ch.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else {
         return nil
     }
     return .char(ch)

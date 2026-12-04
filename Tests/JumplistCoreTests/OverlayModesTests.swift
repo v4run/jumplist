@@ -1,0 +1,87 @@
+import Testing
+@testable import JumplistCore
+
+private func it(_ pid: Int32, _ title: String, _ sub: String? = nil, alias: String? = nil) -> Item {
+    Item(pid: pid, title: title, subtitle: sub, alias: alias)
+}
+
+private let cols: [Column] = [
+    Column(name: "a", isOther: false, items: [it(1, "Ghostty"), it(2, "Chrome", "api")]),
+    Column(name: "b", isOther: false, items: [it(4, "Chrome", "staging", alias: "staging")]),
+    Column(name: "other", isOther: true, items: [it(5, "Slack"), it(6, "Mail")]),
+]
+
+@Test func filterAcrossAllGroupsKeepsStableOrderAndSelectsBest() {
+    var s = OverlayState(columns: cols, groupNames: ["a", "b"], selecting: 5)
+    _ = s.handle(.char("/")); for c in "chr" { _ = s.handle(.char(c)) }
+    #expect(s.mode == .filter(query: "chr"))
+    #expect(s.visibleColumns.map(\.name) == ["a", "b"])
+    #expect(s.visibleColumns.flatMap { $0.items.map(\.pid) } == [2, 4])
+    _ = s.handle(.ctrlN); #expect(s.selectedPID == 4)
+    _ = s.handle(.ctrlP); #expect(s.selectedPID == 2)
+    #expect(s.handle(.enter) == .switchTo(2))
+}
+
+@Test func filterMatchesSubtitleAndGroupName() {
+    var s = OverlayState(columns: cols, groupNames: ["a", "b"], selecting: 1)
+    _ = s.handle(.char("/")); for c in "staging" { _ = s.handle(.char(c)) }
+    #expect(s.selectedPID == 4)
+    for _ in 0..<7 { _ = s.handle(.backspace) }
+    _ = s.handle(.char("o")); _ = s.handle(.char("t")); _ = s.handle(.char("h"))
+    #expect(s.visibleColumns.map(\.name) == ["other"])
+}
+
+@Test func filterEscapeAndBackspaceOnEmptyReturnToNormal() {
+    var s = OverlayState(columns: cols, groupNames: [], selecting: 1)
+    _ = s.handle(.char("/")); #expect(s.handle(.escape) == nil); #expect(s.mode == .normal)
+    _ = s.handle(.char("/")); _ = s.handle(.backspace)
+    #expect(s.mode == .normal); #expect(s.visibleColumns == cols)
+}
+
+@Test func filterNoMatchesEnterDoesNothing() {
+    var s = OverlayState(columns: cols, groupNames: [], selecting: 1)
+    _ = s.handle(.char("/")); for c in "zzz" { _ = s.handle(.char(c)) }
+    #expect(s.selectedPID == nil); #expect(s.handle(.enter) == nil)
+}
+
+@Test func tagExistingViaCompletion() {
+    var s = OverlayState(columns: cols, groupNames: ["api", "web"], selecting: 5)
+    _ = s.handle(.char("t")); _ = s.handle(.char("w"))
+    #expect(s.handle(.enter) == .tag(5, group: "web", alias: nil)); #expect(s.mode == .normal)
+}
+
+@Test func tagCreateOptionAndAlias() {
+    var s = OverlayState(columns: cols, groupNames: ["api"], selecting: 5)
+    _ = s.handle(.char("t")); _ = s.handle(.char("a")); _ = s.handle(.char("p"))
+    guard case .tag(let p) = s.mode else { Issue.record("not tag mode"); return }
+    #expect(tagOptions(for: p, groupNames: ["api"]) == [.existing("api"), .create("ap")])
+    _ = s.handle(.down); _ = s.handle(.tab); for c in "x" { _ = s.handle(.char(c)) }
+    #expect(s.handle(.enter) == .tag(5, group: "ap", alias: "x"))
+}
+
+@Test func tagPrefillsExistingAliasAndRejectsReserved() {
+    var s = OverlayState(columns: cols, groupNames: ["a", "b"], selecting: 4)
+    _ = s.handle(.char("t")); guard case .tag(let p) = s.mode else { Issue.record("not tag mode"); return }
+    #expect(p.aliasInput == "staging")
+    for c in "other" { _ = s.handle(.char(c)) }
+    guard case .tag(let p2) = s.mode else { Issue.record("not tag mode"); return }
+    #expect(!tagOptions(for: p2, groupNames: ["a", "b"]).contains(.create("other")))
+}
+
+@Test func tagEscapeCancels() {
+    var s = OverlayState(columns: cols, groupNames: [], selecting: 1)
+    _ = s.handle(.char("t")); #expect(s.handle(.escape) == nil); #expect(s.mode == .normal)
+}
+
+@Test func refreshAfterSelectedQuits() {
+    var s = OverlayState(columns: cols, groupNames: [], selecting: 2)
+    s.refresh(columns: [col("a", [1]), col("b", [4]), col("other", [5, 6], other: true)], groupNames: [])
+    #expect(s.selectedPID == 1)
+    s.refresh(columns: [col("b", [4]), col("other", [5, 6], other: true)], groupNames: [])
+    #expect(s.selectedPID == 4)
+}
+
+@Test func privateUseKeysAreNotTypable() {
+    #expect(overlayKey(keyCode: 122, characters: "\u{F704}", control: false) == nil)
+    #expect(overlayKey(keyCode: 126, characters: "\u{F700}", control: false) == .up)
+}
