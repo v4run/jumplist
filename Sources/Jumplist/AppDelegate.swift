@@ -9,10 +9,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var statusItem: NSStatusItem?
   private var trustTimer: Timer?
   private var trusted = false
+  private let workspace = WorkspaceMonitor()
+  private var controller: Controller?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     configFile.load()
-    configFile.onChange = { [weak self] _ in self?.rebuildMenu() }
+    configFile.onChange = { [weak self] config in
+      self?.rebuildMenu()
+      self?.controller?.apply(config: config)
+    }
     configFile.startWatching()
 
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -23,8 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
     trusted = AXIsProcessTrustedWithOptions(opts)
     rebuildMenu()
-    if !trusted { startTrustPolling() }
-    // Task 7: create Controller once `trusted`.
+    if trusted { startController() } else { startTrustPolling() }
   }
 
   private func startTrustPolling() {
@@ -36,10 +40,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
           self.trustTimer?.invalidate()
           self.trustTimer = nil
           self.rebuildMenu()
-          // Task 7: create Controller here.
+          self.startController()
         }
       }
     }
+  }
+
+  private func startController() {
+    guard controller == nil else { return }
+    controller = Controller(workspace: workspace, configFile: configFile)
   }
 
   private func rebuildMenu() {
