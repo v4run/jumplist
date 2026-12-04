@@ -102,12 +102,18 @@ enum Focus {
     {
       windows = arr
     }
+    // Window elements carry their own messaging timeout; bound them too so a hung app cannot
+    // stall the main thread (which also services the keyboard event tap).
+    for w in windows { AXUIElementSetMessagingTimeout(w, 0.5) }
     if let first = windows.first, windows.allSatisfy(isMinimized) {
       AXUIElementSetAttributeValue(first, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
       return first
     }
-    return element(app, kAXFocusedWindowAttribute as String)
+    let window =
+      element(app, kAXFocusedWindowAttribute as String)
       ?? element(app, kAXMainWindowAttribute as String)
       ?? windows.first
+    if let window { AXUIElementSetMessagingTimeout(window, 0.5) }
+    return window
   }
 }

@@ -1,0 +1,293 @@
+import AppKit
+import JumplistCore
+import SwiftUI
+
+/// Observable wrapper the persistent hosting view renders from.
+@MainActor
+@Observable
+final class OverlayModel {
+  var state: OverlayState
+  /// Needed for `tagOptions`; `OverlayState` keeps its own copy internal.
+  var groupNames: [String]
+  /// Rows shown per column before the column windows around the selection.
+  var maxRows: Int
+
+  init(state: OverlayState, groupNames: [String], maxRows: Int = 14) {
+    self.state = state
+    self.groupNames = groupNames
+    self.maxRows = maxRows
+  }
+}
+
+/// App icons cached per PID (an `NSRunningApplication` lookup per row per render is wasteful).
+@MainActor
+enum AppIcons {
+  private static var cache: [Int32: NSImage] = [:]
+  private static let fallback = NSWorkspace.shared.icon(for: .application)
+
+  static func icon(for pid: Int32) -> NSImage {
+    if let hit = cache[pid] { return hit }
+    let image = NSRunningApplication(processIdentifier: pid)?.icon ?? fallback
+    cache[pid] = image
+    return image
+  }
+
+  /// Drops icons for PIDs no longer shown (PIDs can be reused by unrelated processes).
+  static func prune(keeping pids: Set<Int32>) {
+    cache = cache.filter { pids.contains($0.key) }
+  }
+}
+
+enum OverlayMetrics {
+  static let columnWidth: CGFloat = 220
+  static let rowHeight: CGFloat = 40
+  static let iconSize: CGFloat = 22
+}
+
+private let accent = Color(nsColor: .controlAccentColor)
+
+/// Mockup A: one column per visible group, a mode line at the bottom.
+struct OverlayView: View {
+  let model: OverlayModel
+
+  var body: some View {
+    let state = model.state
+    let columns = state.visibleColumns
+    VStack(alignment: .leading, spacing: 10) {
+      if columns.isEmpty {
+        Text(emptyText(state.mode))
+          .font(.system(size: 13))
+          .foregroundStyle(.secondary)
+          .frame(width: OverlayMetrics.columnWidth, height: OverlayMetrics.rowHeight)
+      } else {
+        HStack(alignment: .top, spacing: 8) {
+          ForEach(Array(columns.enumerated()), id: \.offset) { index, column in
+            ColumnView(
+              number: index + 1, column: column, isCurrent: index == state.col,
+              selectedRow: index == state.col ? state.row : nil, maxRows: model.maxRows)
+          }
+        }
+      }
+      ModeLine(state: state, groupNames: model.groupNames)
+    }
+    .padding(12)
+    .background(
+      RoundedRectangle(cornerRadius: 14, style: .continuous)
+        .fill(Color(white: 0.11).opacity(0.97))
+    )
+    .overlay(
+      RoundedRectangle(cornerRadius: 14, style: .continuous)
+        .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+    )
+    .environment(\.colorScheme, .dark)
+    .fixedSize()
+  }
+
+  private func emptyText(_ mode: OverlayMode) -> String {
+    if case .filter = mode { return "No matches" }
+    return "No apps running"
+  }
+}
+
+private struct ColumnView: View {
+  let number: Int
+  let column: Column
+  let isCurrent: Bool
+  let selectedRow: Int?
+  let maxRows: Int
+
+  var body: some View {
+    let range = visibleRange()
+    VStack(alignment: .leading, spacing: 2) {
+      Text("\(number) \(column.name)".uppercased())
+        .font(.system(size: 10, weight: .semibold))
+        .tracking(0.8)
+        .foregroundStyle(isCurrent ? accent : Color.secondary)
+        .padding(.horizontal, 8)
+        .padding(.bottom, 4)
+      if range.lowerBound > 0 { moreLabel("↑ \(range.lowerBound) more") }
+      ForEach(range, id: \.self) { i in
+        RowView(item: column.items[i], isSelected: i == selectedRow)
+      }
+      if range.upperBound < column.items.count {
+        moreLabel("↓ \(column.items.count - range.upperBound) more")
+      }
+    }
+    .padding(6)
+    .frame(width: OverlayMetrics.columnWidth, alignment: .topLeading)
+    .background(
+      RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.04))
+    )
+    .overlay(
+      RoundedRectangle(cornerRadius: 10, style: .continuous)
+        .strokeBorder(isCurrent ? accent : Color.clear, lineWidth: 1.5)
+    )
+  }
+
+  /// Keeps the selection in view when a column has more items than fit.
+  private func visibleRange() -> Range<Int> {
+    let count = column.items.count
+    let limit = max(maxRows, 3)
+    guard count > limit else { return 0..<count }
+    let sel = selectedRow ?? 0
+    let start = min(max(sel - limit / 2, 0), count - limit)
+    return start..<(start + limit)
+  }
+
+  private func moreLabel(_ text: String) -> some View {
+    Text(text)
+      .font(.system(size: 10))
+      .foregroundStyle(.tertiary)
+      .padding(.horizontal, 8)
+  }
+}
+
+private struct RowView: View {
+  let item: Item
+  let isSelected: Bool
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Image(nsImage: AppIcons.icon(for: item.pid))
+        .resizable()
+        .interpolation(.high)
+        .frame(width: OverlayMetrics.iconSize, height: OverlayMetrics.iconSize)
+      VStack(alignment: .leading, spacing: 1) {
+        Text(item.title)
+          .font(.system(size: 13, weight: .medium))
+          .foregroundStyle(Color.white)
+          .lineLimit(1)
+        if let subtitle = item.subtitle {
+          Text(subtitle)
+            .font(.system(size: 11))
+            .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.white.opacity(0.5))
+            .lineLimit(1)
+            .truncationMode(.middle)
+        }
+      }
+      Spacer(minLength: 0)
+    }
+    .padding(.horizontal, 8)
+    .frame(height: OverlayMetrics.rowHeight)
+    .background(
+      RoundedRectangle(cornerRadius: 7, style: .continuous)
+        .fill(isSelected ? accent : Color.clear)
+    )
+  }
+}
+
+private struct ModeLine: View {
+  let state: OverlayState
+  let groupNames: [String]
+
+  var body: some View {
+    switch state.mode {
+    case .normal:
+      HStack(spacing: 6) {
+        modeBadge("NORMAL")
+        if let n = state.pendingCount {
+          Text("\(n)").font(.system(size: 11, weight: .semibold, design: .monospaced))
+            .foregroundStyle(accent)
+        }
+        hintText("h l group · j k item · / filter · t tag")
+      }
+    case .filter(let query):
+      HStack(spacing: 6) {
+        modeBadge("FILTER")
+        Text("/" + query + "▏")
+          .font(.system(size: 12, design: .monospaced))
+          .foregroundStyle(Color.white)
+        Spacer(minLength: 12)
+        hintText("⏎ switch · esc back")
+      }
+    case .tag(let prompt):
+      TagLine(state: state, prompt: prompt, groupNames: groupNames)
+    }
+  }
+}
+
+private struct TagLine: View {
+  let state: OverlayState
+  let prompt: TagPrompt
+  let groupNames: [String]
+
+  var body: some View {
+    let options = tagOptions(for: prompt, groupNames: groupNames)
+    let highlighted = options.isEmpty ? nil : min(max(prompt.highlighted, 0), options.count - 1)
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(spacing: 8) {
+        modeBadge("TAG")
+        if let title = appTitle() {
+          Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.white)
+        }
+        field("group", prompt.groupInput, active: !prompt.editingAlias)
+        field("alias", prompt.aliasInput, active: prompt.editingAlias)
+      }
+      if options.isEmpty {
+        hintText(groupNames.isEmpty ? "type a new group name" : "no matching group")
+      } else {
+        VStack(alignment: .leading, spacing: 1) {
+          ForEach(Array(options.enumerated()), id: \.offset) { i, option in
+            Text(label(option))
+              .font(.system(size: 12))
+              .foregroundStyle(Color.white)
+              .padding(.horizontal, 8)
+              .padding(.vertical, 3)
+              .frame(width: 240, alignment: .leading)
+              .background(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                  .fill(i == highlighted ? accent : Color.clear))
+          }
+        }
+      }
+      hintText("⇥ group/alias · ↑ ↓ choose · ⏎ apply · esc cancel")
+    }
+  }
+
+  private func appTitle() -> String? {
+    state.visibleColumns.lazy.flatMap(\.items).first { $0.pid == prompt.pid }?.title
+  }
+
+  private func label(_ option: TagOption) -> String {
+    switch option {
+    case .existing(let name): return name
+    case .create(let name): return "create “\(name)”"
+    }
+  }
+
+  private func field(_ name: String, _ value: String, active: Bool) -> some View {
+    HStack(spacing: 4) {
+      Text(name).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+      Text(value + (active ? "▏" : ""))
+        .font(.system(size: 12, design: .monospaced))
+        .foregroundStyle(Color.white)
+        .frame(minWidth: 70, alignment: .leading)
+    }
+    .padding(.horizontal, 6)
+    .padding(.vertical, 3)
+    .background(
+      RoundedRectangle(cornerRadius: 5, style: .continuous)
+        .fill(Color.white.opacity(active ? 0.12 : 0.05))
+    )
+    .overlay(
+      RoundedRectangle(cornerRadius: 5, style: .continuous)
+        .strokeBorder(active ? accent : Color.clear, lineWidth: 1)
+    )
+  }
+}
+
+private func modeBadge(_ text: String) -> some View {
+  Text(text)
+    .font(.system(size: 10, weight: .bold))
+    .tracking(0.6)
+    .foregroundStyle(Color.white)
+    .padding(.horizontal, 6)
+    .padding(.vertical, 2)
+    .background(RoundedRectangle(cornerRadius: 4).fill(accent.opacity(0.85)))
+}
+
+private func hintText(_ text: String) -> some View {
+  Text(text)
+    .font(.system(size: 11))
+    .foregroundStyle(.secondary)
+}

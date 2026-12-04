@@ -43,9 +43,18 @@ final class WorkspaceMonitor {
   /// PIDs of all tracked instances (cheap; no AX calls).
   var runningPIDs: Set<Int32> { Set(regularApps().map(\.processIdentifier)) }
 
-  /// Running instances. With `dupesOnly` true, window titles are fetched (via AX) only for apps
-  /// that have more than one running instance; with false, titles are fetched for every instance.
-  func instances(withTitlesFor dupesOnly: Bool) -> [Instance] {
+  /// Which instances get their focused-window title fetched (an AX round-trip each).
+  enum TitlePolicy {
+    /// No AX calls at all (global hotkeys only need PIDs and ordering).
+    case none
+    /// Only apps with more than one running instance (the overlay's subtitles).
+    case duplicates
+    /// Every instance.
+    case all
+  }
+
+  /// Running instances, with window titles fetched according to `titles`.
+  func instances(titles: TitlePolicy) -> [Instance] {
     let apps = regularApps()
     func key(_ a: NSRunningApplication) -> String {
       a.bundleIdentifier ?? a.localizedName ?? "pid\(a.processIdentifier)"
@@ -54,7 +63,12 @@ final class WorkspaceMonitor {
     for a in apps { counts[key(a), default: 0] += 1 }
     return apps.map { a in
       let pid = a.processIdentifier
-      let needsTitle = !dupesOnly || (counts[key(a)] ?? 0) > 1
+      let needsTitle: Bool
+      switch titles {
+      case .none: needsTitle = false
+      case .duplicates: needsTitle = (counts[key(a)] ?? 0) > 1
+      case .all: needsTitle = true
+      }
       return Instance(
         pid: pid,
         appName: a.localizedName ?? a.bundleIdentifier ?? "pid \(pid)",
@@ -79,8 +93,10 @@ final class WorkspaceMonitor {
     guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &win) == .success,
       let win, CFGetTypeID(win) == AXUIElementGetTypeID()
     else { return nil }
+    let window = win as! AXUIElement
+    AXUIElementSetMessagingTimeout(window, 0.25)
     var title: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(win as! AXUIElement, kAXTitleAttribute as CFString, &title) == .success
+    guard AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &title) == .success
     else { return nil }
     return title as? String
   }

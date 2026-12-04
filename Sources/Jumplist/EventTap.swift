@@ -6,12 +6,19 @@ import os
 /// (no AX/IPC). Returning true swallows the event.
 final class EventTap {
   private let handler: @Sendable (CGEvent) -> Bool
+  private let onDisabled: @Sendable () -> Void
   private var tap: CFMachPort?
   private var source: CFRunLoopSource?
   private static let log = Logger(subsystem: "local.jumplist.Jumplist", category: "eventtap")
 
-  init(handler: @escaping @Sendable (CGEvent) -> Bool) {
+  /// `onDisabled` runs (inside the callback) whenever the system disabled the tap; keys typed
+  /// while it was off reached other apps, so callers should drop any key-capturing UI.
+  init(
+    handler: @escaping @Sendable (CGEvent) -> Bool,
+    onDisabled: @escaping @Sendable () -> Void = {}
+  ) {
     self.handler = handler
+    self.onDisabled = onDisabled
   }
 
   deinit {
@@ -46,6 +53,7 @@ final class EventTap {
     switch type {
     case .tapDisabledByTimeout, .tapDisabledByUserInput:
       if let tap = me.tap { CGEvent.tapEnable(tap: tap, enable: true) }
+      me.onDisabled()
       EventTap.log.notice("tap re-enabled after \(type == .tapDisabledByTimeout ? "timeout" : "user input")")
       return Unmanaged.passUnretained(event)
     case .keyDown:
