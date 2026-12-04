@@ -48,7 +48,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   private func startController() {
     guard controller == nil else { return }
-    controller = Controller(workspace: workspace, configFile: configFile)
+    let c = Controller(workspace: workspace, configFile: configFile)
+    c.onHotkeysAvailabilityChange = { [weak self] in self?.rebuildMenu() }
+    controller = c
+    rebuildMenu()
   }
 
   private func rebuildMenu() {
@@ -59,6 +62,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       menu.addItem(i)
     } else {
       menu.addItem(item("Accessibility: Not granted — Open Settings…", #selector(openAccessibility)))
+    }
+    if let controller, !controller.hotkeysAvailable {
+      menu.addItem(item("Hotkeys: unavailable — check Accessibility", #selector(openAccessibility)))
     }
     let warnings = configFile.warnings
     if !warnings.isEmpty {

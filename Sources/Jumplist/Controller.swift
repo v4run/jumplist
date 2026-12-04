@@ -3,11 +3,12 @@ import JumplistCore
 import os
 
 /// State the event-tap callback reads synchronously. Kept small and lock-protected because the
-/// tap callback is not main-actor isolated.
+/// tap callback runs on the event-tap thread.
 struct TapState: Sendable {
   var chords: [KeyChord: HotkeyAction] = [:]
-  /// True from the moment the tap sees the overlay hotkey until the overlay hides. While set,
-  /// every keyDown is swallowed and forwarded to the overlay.
+  /// True from the moment the tap sees the overlay hotkey until the overlay hides (or the tap
+  /// sees the overlay hotkey again). While set, every keyDown is swallowed and forwarded to the
+  /// overlay.
   var overlayVisible = false
 }
 
@@ -16,7 +17,13 @@ private enum TapDecision {
   case pass
   case swallow
   case hotkey(HotkeyAction)
+  case closeOverlay
   case overlayKey
+}
+
+/// Carries a copied keyDown from the tap thread to main, where it is translated with AppKit.
+private struct EventBox: @unchecked Sendable {
+  let event: CGEvent
 }
 
 @MainActor
@@ -31,6 +38,12 @@ final class Controller {
   private let panel = OverlayPanel()
   private var overlay: OverlayState?
   private var mouseMonitor: Any?
+  private var tapRetryTimer: Timer?
+  private var tapRetries = 0
+  /// False while the event tap could not be created; global hotkeys do nothing then.
+  private(set) var hotkeysAvailable = false
+  /// Called on main when `hotkeysAvailable` changes.
+  var onHotkeysAvailabilityChange: (() -> Void)?
   private let log = Logger(subsystem: "local.jumplist.Jumplist", category: "controller")
 
   init(workspace: WorkspaceMonitor, configFile: ConfigFile) {
@@ -48,12 +61,42 @@ final class Controller {
       handler: Self.makeTapHandler(
         state: tapState,
         perform: { [weak self] action, start in self?.perform(action, since: start) },
-        overlayKey: { [weak self] key in self?.handleOverlayKey(key) }),
+        closeOverlay: { [weak self] in self?.overlayHotkeyWhileOpen() },
+        overlayEvent: { [weak self] event in self?.handleOverlayEvent(event) }),
       onDisabled: { [weak self] in
         DispatchQueue.main.async { MainActor.assumeIsolated { self?.tapWasDisabled() } }
       })
-    if !tap.start() { log.error("event tap unavailable; hotkeys disabled") }
     self.tap = tap
+    hotkeysAvailable = tap.start()
+    if !hotkeysAvailable {
+      log.error("event tap unavailable; hotkeys disabled, retrying")
+      scheduleTapRetry()
+    }
+  }
+
+  /// Retries creating the event tap every 2 s (while Accessibility is trusted), a bounded
+  /// number of times. The menu shows hotkeys as unavailable meanwhile.
+  private func scheduleTapRetry() {
+    guard tapRetryTimer == nil else { return }
+    tapRetries = 0
+    tapRetryTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated { self?.retryTap() }
+    }
+  }
+
+  private func retryTap() {
+    tapRetries += 1
+    if AXIsProcessTrusted(), tap?.start() == true {
+      log.notice("event tap started after \(self.tapRetries) retries")
+      hotkeysAvailable = true
+      onHotkeysAvailabilityChange?()
+    } else if tapRetries < 15 {
+      return
+    } else {
+      log.error("event tap still unavailable; giving up retries")
+    }
+    tapRetryTimer?.invalidate()
+    tapRetryTimer = nil
   }
 
   func apply(config: Config) {
@@ -100,7 +143,8 @@ final class Controller {
   nonisolated private static func makeTapHandler(
     state: OSAllocatedUnfairLock<TapState>,
     perform: @escaping @MainActor @Sendable (HotkeyAction, ContinuousClock.Instant) -> Void,
-    overlayKey handleKey: @escaping @MainActor @Sendable (OverlayKey) -> Void
+    closeOverlay: @escaping @MainActor @Sendable () -> Void,
+    overlayEvent: @escaping @MainActor @Sendable (CGEvent) -> Void
   ) -> @Sendable (CGEvent) -> Bool {
     return { event in
       let start = ContinuousClock.now
@@ -109,8 +153,11 @@ final class Controller {
       let decision: TapDecision = state.withLock { s in
         let action = s.chords[chord]
         if s.overlayVisible {
-          // The overlay hotkey while open is swallowed and ignored.
-          return action == .overlay ? .swallow : .overlayKey
+          guard action == .overlay else { return .overlayKey }
+          // The overlay hotkey toggles it closed; held-down repeats are swallowed.
+          if isRepeat { return .swallow }
+          s.overlayVisible = false
+          return .closeOverlay
         }
         guard let action else { return .pass }
         if isRepeat { return .swallow }  // global hotkeys ignore auto-repeat
@@ -127,20 +174,32 @@ final class Controller {
       case .hotkey(let action):
         DispatchQueue.main.async { MainActor.assumeIsolated { perform(action, start) } }
         return true
+      case .closeOverlay:
+        DispatchQueue.main.async { MainActor.assumeIsolated { closeOverlay() } }
+        return true
       case .overlayKey:
         // ⌘-chords are swallowed but not interpreted (⌘J is not `j`).
         if event.flags.contains(.maskCommand) { return true }
-        let control = event.flags.contains(.maskControl)
-        let ns = NSEvent(cgEvent: event)
-        // With ⌃ held, `.characters` is a control code (⌃N → U+000E).
-        let characters = control ? ns?.charactersIgnoringModifiers : ns?.characters
-        let code = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
-        if let key = JumplistCore.overlayKey(keyCode: code, characters: characters, control: control) {
-          DispatchQueue.main.async { MainActor.assumeIsolated { handleKey(key) } }
+        // Translate on main: NSEvent/keyboard-layout APIs are kept off the tap thread.
+        if let copy = event.copy() {
+          let box = EventBox(event: copy)
+          DispatchQueue.main.async { MainActor.assumeIsolated { overlayEvent(box.event) } }
         }
         return true
       }
     }
+  }
+
+  /// Maps a keyDown swallowed for the overlay to an `OverlayKey`.
+  static func overlayKey(for event: CGEvent) -> OverlayKey? {
+    let control = event.flags.contains(.maskControl)
+    let option = event.flags.contains(.maskAlternate)
+    let ns = NSEvent(cgEvent: event)
+    // With ⌃ held, `.characters` is a control code (⌃N → U+000E); with ⌥ still held after
+    // ⌥⇥, it is the Option character (⌥J → ∆). Both ignore those modifiers but keep Shift.
+    let characters = (control || option) ? ns?.charactersIgnoringModifiers : ns?.characters
+    let code = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
+    return JumplistCore.overlayKey(keyCode: code, characters: characters, control: control)
   }
 
   nonisolated static func chord(from event: CGEvent) -> KeyChord {
@@ -213,8 +272,18 @@ final class Controller {
     if overlay != nil { hideOverlay() }
   }
 
-  private func handleOverlayKey(_ key: OverlayKey) {
+  /// The overlay hotkey pressed while the overlay is open closes it.
+  private func overlayHotkeyWhileOpen() {
+    if overlay != nil { hideOverlay() }
+  }
+
+  private func handleOverlayEvent(_ event: CGEvent) {
     // Keys queued before a hide are dropped.
+    guard overlay != nil, let key = Self.overlayKey(for: event) else { return }
+    handleOverlayKey(key)
+  }
+
+  private func handleOverlayKey(_ key: OverlayKey) {
     guard var state = overlay else { return }
     let effect = state.handle(key)
     overlay = state

@@ -46,14 +46,17 @@ enum Focus {
 
   @MainActor
   static func activate(pid: Int32) {
-    guard let s = symbols, let window = targetWindow(pid: pid) else {
+    var psn = ProcessSerialNumber()
+    guard let s = symbols, s.getPSN(pid, &psn) == noErr else {
       fallback(pid)
       return
     }
     var wid: CGWindowID = 0
-    var psn = ProcessSerialNumber()
-    guard s.getWindow(window, &wid) == .success, wid != 0, s.getPSN(pid, &psn) == noErr else {
-      fallback(pid)
+    guard let window = targetWindow(pid: pid), s.getWindow(window, &wid) == .success, wid != 0
+    else {
+      // No AX window (windowless app, or AX unresponsive): bring the process forward without
+      // a window (kCPSNoWindows), falling back to NSRunningApplication.activate().
+      if s.setFront(&psn, 0, 0x400) != .success { fallback(pid) }
       return
     }
     _ = s.setFront(&psn, wid, 0x200)  // kCPSUserGenerated
@@ -103,7 +106,7 @@ enum Focus {
       windows = arr
     }
     // Window elements carry their own messaging timeout; bound them too so a hung app cannot
-    // stall the main thread (which also services the keyboard event tap).
+    // stall the main thread for long.
     for w in windows { AXUIElementSetMessagingTimeout(w, 0.5) }
     if let first = windows.first, windows.allSatisfy(isMinimized) {
       AXUIElementSetAttributeValue(first, kAXMinimizedAttribute as CFString, kCFBooleanFalse)

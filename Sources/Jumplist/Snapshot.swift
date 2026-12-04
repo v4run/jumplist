@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import JumplistCore
 import SwiftUI
@@ -65,3 +66,4 @@ enum Snapshot {
     exit(0)
   }
 }
+#endif

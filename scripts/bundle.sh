@@ -6,8 +6,9 @@ cd "$(dirname "$0")/.."
 CFG="${1:-debug}"
 ID="${JUMPLIST_SIGN_ID:-Jumplist Dev}"
 
-if [ "$ID" != "-" ] && ! security find-identity -p codesigning | grep -q "\"$ID\""; then
-  echo "error: code-signing identity '$ID' not found in keychain." >&2
+# Same check as make-dev-cert.sh: only valid (trusted) code-signing identities count.
+if [ "$ID" != "-" ] && ! security find-identity -v -p codesigning | grep -F "\"$ID\"" >/dev/null; then
+  echo "error: no valid code-signing identity '$ID' in the keychain." >&2
   echo "Run scripts/make-dev-cert.sh first (or set JUMPLIST_SIGN_ID)." >&2
   exit 1
 fi

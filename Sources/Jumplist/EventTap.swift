@@ -1,18 +1,31 @@
 import CoreGraphics
+import Foundation
 import os
 
-/// A keyDown event tap on the session, installed on the main run loop.
-/// The handler runs synchronously inside the tap callback: it must only match and return
-/// (no AX/IPC). Returning true swallows the event.
-final class EventTap {
+/// A keyDown event tap on the session, serviced by a dedicated thread with its own run loop so
+/// that slow work on the main thread (AX calls in `Focus.activate`, window-title fetches) can
+/// never delay system-wide key delivery.
+///
+/// The handler runs synchronously on the tap thread inside the callback: it must only match and
+/// return (no AX/IPC, no AppKit), hopping to main for any work. Returning true swallows the event.
+///
+/// The tap thread is created on the first `start()` and lives for the rest of the process; the
+/// thread's closure keeps this object alive, so the callback's unretained `refcon` stays valid.
+final class EventTap: @unchecked Sendable {
   private let handler: @Sendable (CGEvent) -> Bool
   private let onDisabled: @Sendable () -> Void
-  private var tap: CFMachPort?
-  private var source: CFRunLoopSource?
   private static let log = Logger(subsystem: "local.jumplist.Jumplist", category: "eventtap")
 
-  /// `onDisabled` runs (inside the callback) whenever the system disabled the tap; keys typed
-  /// while it was off reached other apps, so callers should drop any key-capturing UI.
+  // Guarded by `lock`. `tap` is read by the callback (tap thread) and written by start/stop.
+  private let lock = NSLock()
+  /// Serializes start/stop so only one tap thread and one tap are ever created.
+  private let lifecycle = NSLock()
+  private var runLoop: CFRunLoop?
+  private var tap: CFMachPort?
+  private var source: CFRunLoopSource?
+
+  /// `onDisabled` runs on the tap thread whenever the system disabled the tap; keys typed while
+  /// it was off reached other apps, so callers should drop any key-capturing UI (on main).
   init(
     handler: @escaping @Sendable (CGEvent) -> Bool,
     onDisabled: @escaping @Sendable () -> Void = {}
@@ -21,13 +34,14 @@ final class EventTap {
     self.onDisabled = onDisabled
   }
 
-  deinit {
-    if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
-    if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
-  }
-
-  /// Returns false if the tap could not be created (e.g. Accessibility not granted).
+  /// Creates the tap and attaches it to the tap thread's run loop. Synchronous: returns false if
+  /// the tap could not be created (e.g. Accessibility not granted). Safe to call again to retry.
   func start() -> Bool {
+    lifecycle.lock()
+    defer { lifecycle.unlock() }
+    let loop = tapRunLoop()
+    lock.lock()
+    defer { lock.unlock() }
     if tap != nil { return true }
     let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
     guard
@@ -40,11 +54,59 @@ final class EventTap {
       return false
     }
     let src = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0)
-    CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
+    CFRunLoopAddSource(loop, src, .commonModes)
     CGEvent.tapEnable(tap: port, enable: true)
+    CFRunLoopWakeUp(loop)
     tap = port
     source = src
     return true
+  }
+
+  /// Removes the tap. The tap thread keeps running (idle) for a later `start()`.
+  func stop() {
+    lifecycle.lock()
+    defer { lifecycle.unlock() }
+    lock.lock()
+    defer { lock.unlock() }
+    guard let port = tap else { return }
+    CGEvent.tapEnable(tap: port, enable: false)
+    if let source, let runLoop { CFRunLoopRemoveSource(runLoop, source, .commonModes) }
+    CFMachPortInvalidate(port)
+    tap = nil
+    source = nil
+  }
+
+  /// The tap thread's run loop, starting the thread on first use. Called under `lifecycle`.
+  private func tapRunLoop() -> CFRunLoop {
+    lock.lock()
+    if let runLoop {
+      lock.unlock()
+      return runLoop
+    }
+    lock.unlock()
+    let ready = DispatchSemaphore(value: 0)
+    let thread = Thread { [self] in
+      // A port keeps the run loop alive while no tap source is attached.
+      RunLoop.current.add(NSMachPort(), forMode: .default)
+      lock.lock()
+      runLoop = CFRunLoopGetCurrent()
+      lock.unlock()
+      ready.signal()
+      while true { CFRunLoopRun() }
+    }
+    thread.name = "Jumplist event tap"
+    thread.qualityOfService = .userInteractive
+    thread.start()
+    ready.wait()
+    lock.lock()
+    defer { lock.unlock() }
+    return runLoop!
+  }
+
+  private func currentTap() -> CFMachPort? {
+    lock.lock()
+    defer { lock.unlock() }
+    return tap
   }
 
   private static let callback: CGEventTapCallBack = { _, type, event, refcon in
@@ -52,7 +114,7 @@ final class EventTap {
     let me = Unmanaged<EventTap>.fromOpaque(refcon).takeUnretainedValue()
     switch type {
     case .tapDisabledByTimeout, .tapDisabledByUserInput:
-      if let tap = me.tap { CGEvent.tapEnable(tap: tap, enable: true) }
+      if let tap = me.currentTap() { CGEvent.tapEnable(tap: tap, enable: true) }
       me.onDisabled()
       EventTap.log.notice("tap re-enabled after \(type == .tapDisabledByTimeout ? "timeout" : "user input")")
       return Unmanaged.passUnretained(event)
