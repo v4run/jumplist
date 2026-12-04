@@ -1,21 +1,37 @@
 import Foundation
+import os
 import JumplistCore
 
 @MainActor
 final class ConfigFile {
-  static let url: URL = FileManager.default.homeDirectoryForCurrentUser
-    .appendingPathComponent(".config/jumplist/config.toml")
+  /// `JUMPLIST_CONFIG_PATH` overrides the location (for testing only).
+  static let url: URL = {
+    if let p = ProcessInfo.processInfo.environment["JUMPLIST_CONFIG_PATH"] {
+      return URL(fileURLWithPath: p)
+    }
+    return FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent(".config/jumplist/config.toml")
+  }()
 
   private(set) var config: Config = .defaults
   private(set) var warnings: [String] = []
   var onChange: ((Config) -> Void)?
 
-  private var source: DispatchSourceFileSystemObject?
+  private var dirSource: DispatchSourceFileSystemObject?
+  private var fileSource: DispatchSourceFileSystemObject?
   private var debounce: DispatchWorkItem?
   private var suppressUntil: Date = .distantPast
+  private let log = Logger(subsystem: "local.jumplist.Jumplist", category: "config")
 
-  private func readText() -> String {
-    (try? String(contentsOf: Self.url, encoding: .utf8)) ?? ""
+  /// Returns nil when the file exists but cannot be read.
+  private func readText() -> String? {
+    do {
+      return try String(contentsOf: Self.url, encoding: .utf8)
+    } catch {
+      if !FileManager.default.fileExists(atPath: Self.url.path) { return "" }
+      log.error("Failed to read config: \(error.localizedDescription)")
+      return nil
+    }
   }
 
   /// Reads the file (creating it with defaults if missing) and updates `config`/`warnings`.
@@ -26,37 +42,56 @@ final class ConfigFile {
     if !fm.fileExists(atPath: Self.url.path) {
       try? defaultConfigText().write(to: Self.url, atomically: true, encoding: .utf8)
     }
-    let parsed = parseConfig(readText())
+    guard let text = readText() else { return }
+    let parsed = parseConfig(text)
     config = parsed.config
     warnings = parsed.warnings
   }
 
-  /// Watches the parent directory (editors save atomically via rename), debounced 200 ms.
+  /// Watches the parent directory (atomic saves) and the file itself (in-place saves), debounced 200 ms.
   func startWatching() {
-    guard source == nil else { return }
+    guard dirSource == nil else { return }
     let dir = Self.url.deletingLastPathComponent()
     let fd = open(dir.path, O_EVTONLY)
     guard fd >= 0 else { return }
     let src = DispatchSource.makeFileSystemObjectSource(
       fileDescriptor: fd, eventMask: .write, queue: .main)
     src.setEventHandler { [weak self] in
-      MainActor.assumeIsolated { self?.directoryChanged() }
+      MainActor.assumeIsolated { self?.fsEvent() }
     }
     src.setCancelHandler { close(fd) }
     src.resume()
-    source = src
+    dirSource = src
+    armFileSource()
   }
 
-  private func directoryChanged() {
+  /// (Re)opens a source on the config file itself; the old inode may have been replaced or deleted.
+  private func armFileSource() {
+    fileSource?.cancel()
+    fileSource = nil
+    let fd = open(Self.url.path, O_EVTONLY)
+    guard fd >= 0 else { return }
+    let src = DispatchSource.makeFileSystemObjectSource(
+      fileDescriptor: fd, eventMask: [.write, .extend, .delete, .rename], queue: .main)
+    src.setEventHandler { [weak self] in
+      MainActor.assumeIsolated { self?.fsEvent() }
+    }
+    src.setCancelHandler { close(fd) }
+    src.resume()
+    fileSource = src
+  }
+
+  private func fsEvent() {
     debounce?.cancel()
     let item = DispatchWorkItem { [weak self] in
-      MainActor.assumeIsolated { self?.reloadFromWatcher() }
+      MainActor.assumeIsolated { self?.settled() }
     }
     debounce = item
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: item)
   }
 
-  private func reloadFromWatcher() {
+  private func settled() {
+    armFileSource()
     if Date() < suppressUntil { return }
     reload()
   }
@@ -64,14 +99,24 @@ final class ConfigFile {
   /// Reloads and notifies listeners.
   func reload() {
     load()
+    log.info("config reloaded: \(self.warnings.count) warnings")
     onChange?(config)
   }
 
   /// Rewrites the `groups` line to `names`, suppressing the self-triggered reload.
   func appendGroup(names: [String]) {
-    let updated = updatingGroups(in: readText(), to: names)
+    guard let text = readText() else {
+      log.error("appendGroup skipped: config unreadable; leaving file untouched")
+      return
+    }
+    let updated = updatingGroups(in: text, to: names)
     suppressUntil = Date().addingTimeInterval(0.6)
-    try? updated.write(to: Self.url, atomically: true, encoding: .utf8)
+    do {
+      try updated.write(to: Self.url, atomically: true, encoding: .utf8)
+    } catch {
+      log.error("Failed to write config: \(error.localizedDescription)")
+      return
+    }
     let parsed = parseConfig(updated)
     config = parsed.config
     warnings = parsed.warnings
