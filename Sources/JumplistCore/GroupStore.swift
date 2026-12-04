@@ -95,6 +95,8 @@ public struct GroupStore: Equatable, Sendable {
         }
     }
 
+    /// Puts `pid` at the end of `group` (created if new) and sets its alias. When `pid` is already
+    /// in that group only the alias changes. Returns true if a group was created.
     @discardableResult
     public mutating func tag(_ pid: Int32, into group: String, alias: String?) -> Bool {
         let name = group.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -112,8 +114,11 @@ public struct GroupStore: Equatable, Sendable {
             target = name
             created = true
         }
-        removeMembership(pid)
-        members[target, default: []].append(pid)
+        // Re-tagging into the current group only edits the alias; the position is kept.
+        if self.group(of: pid) != target {
+            removeMembership(pid)
+            members[target, default: []].append(pid)
+        }
         let a = alias?.trimmingCharacters(in: .whitespacesAndNewlines)
         aliases[pid] = (a?.isEmpty == false) ? a : nil
         return created

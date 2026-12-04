@@ -62,7 +62,8 @@ private let cols: [Column] = [
 @Test func tagPrefillsExistingAliasAndRejectsReserved() {
     var s = OverlayState(columns: cols, groupNames: ["a", "b"], selecting: 4)
     _ = s.handle(.char("t")); guard case .tag(let p) = s.mode else { Issue.record("not tag mode"); return }
-    #expect(p.aliasInput == "staging")
+    #expect(p.aliasInput == "staging"); #expect(p.groupInput == "b")
+    _ = s.handle(.backspace)  // clear the prefilled current group
     for c in "other" { _ = s.handle(.char(c)) }
     guard case .tag(let p2) = s.mode else { Issue.record("not tag mode"); return }
     #expect(!tagOptions(for: p2, groupNames: ["a", "b"]).contains(.create("other")))
@@ -84,4 +85,28 @@ private let cols: [Column] = [
 @Test func privateUseKeysAreNotTypable() {
     #expect(overlayKey(keyCode: 122, characters: "\u{F704}", control: false) == nil)
     #expect(overlayKey(keyCode: 126, characters: "\u{F700}", control: false) == .up)
+}
+
+@Test func tagPromptPrefillsCurrentGroupAndOtherStartsEmpty() {
+    var s = OverlayState(columns: cols, groupNames: ["a", "b"], selecting: 2)
+    _ = s.handle(.char("t")); guard case .tag(let p) = s.mode else { Issue.record("not tag mode"); return }
+    #expect(p.groupInput == "a")
+    var o = OverlayState(columns: cols, groupNames: ["a", "b"], selecting: 6)
+    _ = o.handle(.char("t")); guard case .tag(let q) = o.mode else { Issue.record("not tag mode"); return }
+    #expect(q.groupInput == "")
+}
+
+@Test func editingOnlyTheAliasKeepsTheGroup() {
+    var s = OverlayState(columns: cols, groupNames: ["a", "b"], selecting: 4)
+    _ = s.handle(.char("t")); _ = s.handle(.tab)
+    for _ in 0..<7 { _ = s.handle(.backspace) }
+    for c in "prod" { _ = s.handle(.char(c)) }
+    #expect(s.handle(.enter) == .tag(4, group: "b", alias: "prod"))
+}
+
+@Test func exactGroupMatchIsOfferedFirst() {
+    let cs = [Column(name: "api", isOther: false, items: [it(1, "Ghostty")])]
+    var s = OverlayState(columns: cs, groupNames: ["api-v2", "api"], selecting: 1)
+    _ = s.handle(.char("t")); _ = s.handle(.tab)
+    #expect(s.handle(.enter) == .tag(1, group: "api", alias: nil))
 }

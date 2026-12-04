@@ -28,8 +28,12 @@ public func tagOptions(for prompt: TagPrompt, groupNames: [String]) -> [TagOptio
         if let s = fuzzyScore(input, name) { scored.append((i, s, name)) }
     }
     scored.sort { $0.score != $1.score ? $0.score > $1.score : $0.index < $1.index }
-    var options = scored.map { TagOption.existing($0.name) }
     let lower = input.lowercased()
+    // An exact (case-insensitive) match goes first, so a prefilled current group stays selected.
+    if let exact = scored.firstIndex(where: { $0.name.lowercased() == lower }) {
+        scored.insert(scored.remove(at: exact), at: 0)
+    }
+    var options = scored.map { TagOption.existing($0.name) }
     if !input.isEmpty, lower != "other", !groupNames.contains(where: { $0.lowercased() == lower }) {
         options.append(.create(input))
     }
@@ -137,8 +141,11 @@ extension OverlayState {
 
     mutating func beginTag() {
         guard let pid = selectedPID else { return }
-        let alias = columns.lazy.flatMap(\.items).first(where: { $0.pid == pid })?.alias ?? ""
-        mode = .tag(TagPrompt(pid: pid, groupInput: "", aliasInput: alias, editingAlias: false, highlighted: 0))
+        // Prefill the current group (empty for "other") so Tab → alias → Enter keeps the group.
+        let column = columns.first { $0.items.contains { $0.pid == pid } }
+        let alias = column?.items.first(where: { $0.pid == pid })?.alias ?? ""
+        let group = (column?.isOther ?? true) ? "" : column!.name
+        mode = .tag(TagPrompt(pid: pid, groupInput: group, aliasInput: alias, editingAlias: false, highlighted: 0))
     }
 
     mutating func handleTag(_ key: OverlayKey, prompt: TagPrompt) -> OverlayEffect? {

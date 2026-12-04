@@ -60,3 +60,12 @@ import Foundation
   #expect(other.map(\.subtitle) == ["#1", "Inbox", nil])  // pid 1, 2, 4: single-instance Slack gets no subtitle
   #expect(cols[0].items[0].subtitle == "staging"); #expect(cols[0].items[0].alias == "staging")
 }
+@Test func retagIntoSameGroupKeepsPositionAndUpdatesAlias() {
+  var s = GroupStore(groupNames: ["a"])
+  for p in [1, 2, 3] as [Int32] { s.tag(p, into: "a", alias: nil) }
+  #expect(s.tag(1, into: "A", alias: "main") == false)
+  #expect(s.columns(for: [1, 2, 3].map { inst($0, "X\($0)") })[0].items.map(\.pid) == [1, 2, 3])
+  #expect(s.alias(of: 1) == "main"); #expect(s.group(of: 1) == "a")
+  s.tag(1, into: "a", alias: "  "); #expect(s.alias(of: 1) == nil)
+  #expect(s.columns(for: [1, 2, 3].map { inst($0, "X\($0)") })[0].items.map(\.pid) == [1, 2, 3])
+}
