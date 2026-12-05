@@ -387,3 +387,10 @@ public func chordProblem(_ chord: KeyChord, for action: HotkeyAction, in keys: [
   }
   return nil
 }
+
+/// A TOML string value for `text` (a chord or setting written by the app): a literal
+/// (single-quoted) string when it contains `"` or `\`, which a basic string would need to
+/// escape, else a basic (double-quoted) string. Both forms parse back verbatim.
+public func tomlStringValue(_ text: String) -> String {
+  text.contains("\"") || text.contains("\\") ? "'\(text)'" : "\"\(text)\""
+}

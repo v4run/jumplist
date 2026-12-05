@@ -126,3 +126,17 @@ import Testing
   let t4 = "[a]\nx = 1\n[b]\nx = 2\n"
   #expect(updatingSetting(in: t4, section: "b", key: "x", value: "9") == "[a]\nx = 1\n[b]\nx = 9\n")
 }
+
+@Test func chordsWithQuoteOrBackslashRoundTripThroughUpdatingSetting() throws {
+  #expect(tomlStringValue("alt-tab") == "\"alt-tab\"")
+  #expect(tomlStringValue("alt-\"") == "'alt-\"'")
+  #expect(tomlStringValue("alt-\\") == "'alt-\\'")
+  for (text, action) in [("alt-\"", HotkeyAction.last), ("alt-\\", .overlay), ("alt-'", .nextGroup)] {
+    let chord = try parseKeyChord(text)
+    let formatted = try #require(formatKeyChord(chord))
+    let out = updatingSetting(in: defaultConfigText(), section: "keys", key: action.rawValue, value: tomlStringValue(formatted))
+    let r = parseConfig(out)
+    #expect(r.warnings.isEmpty)
+    #expect(r.config.keys[action] == chord)
+  }
+}

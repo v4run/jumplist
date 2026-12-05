@@ -130,25 +130,40 @@ final class ConfigFile {
     warnings = parsed.warnings
   }
 
-  /// Sets `key = value` (`value` is already TOML-formatted) in `[section]`, suppressing the
-  /// self-triggered reload, then applies the result in memory and notifies listeners (the
-  /// suppressed file-watch reload would otherwise never deliver it).
+  /// Sets `key = value` (`value` is already TOML-formatted) in `[section]`; see `writeSettings`.
   func writeSetting(section: String, key: String, value: String) {
-    guard let text = readText() else {
+    writeSettings(section: section, values: [(key, value)])
+  }
+
+  /// Sets each `key = value` (values already TOML-formatted) in `[section]` in one write,
+  /// suppressing the self-triggered reload, then applies the result in memory and notifies
+  /// listeners (the suppressed file-watch reload would otherwise never deliver it). A missing
+  /// or empty file is first seeded with the default text so it stays self-documenting. When
+  /// the file's groups differ from the last loaded ones (an external edit landed but its reload
+  /// was not seen yet), listeners get it as a disk load so the group store is not left stale.
+  func writeSettings(section: String, values: [(key: String, value: String)]) {
+    guard var text = readText() else {
       log.error("writeSetting skipped: config unreadable; leaving file untouched")
       return
     }
-    let updated = updatingSetting(in: text, section: section, key: key, value: value)
+    if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { text = defaultConfigText() }
+    var updated = text
+    for (key, value) in values {
+      updated = updatingSetting(in: updated, section: section, key: key, value: value)
+    }
     suppressUntil = Date().addingTimeInterval(0.6)
     do {
+      try FileManager.default.createDirectory(
+        at: Self.url.deletingLastPathComponent(), withIntermediateDirectories: true)
       try updated.write(to: Self.url, atomically: true, encoding: .utf8)
     } catch {
       log.error("Failed to write config: \(error.localizedDescription)")
       return
     }
     let parsed = parseConfig(updated)
+    let groupsChanged = parsed.config.groups != config.groups
     config = parsed.config
     warnings = parsed.warnings
-    onChange?(config, false)
+    onChange?(config, groupsChanged)
   }
 }

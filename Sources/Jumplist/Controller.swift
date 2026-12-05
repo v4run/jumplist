@@ -18,6 +18,14 @@ struct TapState: Sendable {
   var paused = false
 }
 
+/// Why global hotkeys are paused (see `Controller.setHotkeysPaused`).
+enum HotkeyPauseReason: Hashable {
+  /// The Settings window is key.
+  case settingsWindow
+  /// The Settings window is recording a chord.
+  case recording
+}
+
 /// What the tap callback decided for one keyDown.
 private enum TapDecision {
   case pass
@@ -60,6 +68,8 @@ final class Controller {
   private(set) var hotkeysAvailable = false
   /// `[ui]` settings from the last applied config.
   private var ui = UISettings.defaults
+  /// Why global hotkeys are paused; empty when they are live.
+  private var pauseReasons: Set<HotkeyPauseReason> = []
   /// True while the Settings window is key: global hotkeys are ignored then.
   var isSettingsKey: () -> Bool = { false }
   /// Called on main when `hotkeysAvailable` changes.
@@ -138,11 +148,15 @@ final class Controller {
     refreshOverlay()
   }
 
-  /// Pauses (or resumes) global hotkeys: while paused the tap passes every event through. An
-  /// overlay that is somehow open is closed, since it would no longer receive keys.
-  func setHotkeysPaused(_ paused: Bool) {
-    tapState.withLock { $0.paused = paused }
-    if paused, overlay != nil { hideOverlay() }
+  /// Pauses (or resumes) global hotkeys for `reason`: while any reason holds, the tap passes
+  /// every event through. Reasons are independent, so ending a recording does not resume
+  /// hotkeys while the Settings window is still key (and vice versa). An overlay that is
+  /// somehow open is closed, since it would no longer receive keys.
+  func setHotkeysPaused(_ paused: Bool, reason: HotkeyPauseReason) {
+    if paused { pauseReasons.insert(reason) } else { pauseReasons.remove(reason) }
+    let any = !pauseReasons.isEmpty
+    tapState.withLock { $0.paused = any }
+    if any, overlay != nil { hideOverlay() }
   }
 
   /// The frame that picks the overlay/HUD screen: nil (the mouse's screen) with
@@ -371,7 +385,8 @@ final class Controller {
 
   private func openOverlay(since start: ContinuousClock.Instant) {
     guard overlay == nil else { return }  // already open: ignore the hotkey
-    guard !isSettingsKey() else {
+    // The tap may have claimed the keyboard (`overlayVisible`) just before a pause; give it back.
+    guard !isSettingsKey(), !tapState.withLock({ $0.paused }) else {
       tapState.withLock { $0.overlayVisible = false }
       return
     }

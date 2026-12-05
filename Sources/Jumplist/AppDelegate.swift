@@ -1,6 +1,5 @@
 import AppKit
 import ApplicationServices
-import ServiceManagement
 import JumplistCore
 
 @MainActor
@@ -11,12 +10,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var trusted = false
   private let tracker = WindowTracker(workspace: WorkspaceMonitor())
   private var controller: Controller?
+  private var settings: SettingsWindowController?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     configFile.load()
     configFile.onChange = { [weak self] config, fromDisk in
       self?.rebuildMenu()
       self?.controller?.apply(config: config, fromDisk: fromDisk)
+      self?.settings?.configChanged(config)
     }
     configFile.startWatching()
 
@@ -47,6 +48,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     guard controller == nil else { return }
     let c = Controller(tracker: tracker, configFile: configFile)
     c.onHotkeysAvailabilityChange = { [weak self] in self?.rebuildMenu() }
+    c.isSettingsKey = { [weak self] in self?.settings?.isKey ?? false }
+    if settings?.isKey == true { c.setHotkeysPaused(true, reason: .settingsWindow) }
     controller = c
     rebuildMenu()
   }
@@ -87,11 +90,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       w.submenu = sub
       menu.addItem(w)
     }
+    menu.addItem(.separator())
+    menu.addItem(item("Settings…", #selector(openSettings), key: ","))
     menu.addItem(item("Open Config", #selector(openConfig)))
     menu.addItem(item("Reload Config", #selector(reloadConfig)))
-    let login = item("Launch at Login", #selector(toggleLogin))
-    login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-    menu.addItem(login)
     menu.addItem(.separator())
     menu.addItem(item("Quit Jumplist", #selector(quit), key: "q"))
     statusItem?.menu = menu
@@ -118,14 +120,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     rebuildMenu()
   }
 
-  @objc private func toggleLogin() {
-    let service = SMAppService.mainApp
-    do {
-      if service.status == .enabled { try service.unregister() } else { try service.register() }
-    } catch {
-      NSLog("Jumplist: launch-at-login toggle failed: \(error)")
+  @objc private func openSettings() {
+    if settings == nil {
+      settings = SettingsWindowController(
+        config: configFile.config,
+        write: { [weak self] section, values in
+          self?.configFile.writeSettings(section: section, values: values)
+        },
+        openConfig: { [weak self] in self?.openConfig() },
+        setPaused: { [weak self] paused, reason in
+          self?.controller?.setHotkeysPaused(paused, reason: reason)
+        })
     }
-    rebuildMenu()
+    settings?.configChanged(configFile.config)
+    settings?.show()
   }
 
   @objc private func quit() { NSApp.terminate(nil) }
