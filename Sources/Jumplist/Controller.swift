@@ -48,6 +48,7 @@ final class Controller {
   private let tapState = OSAllocatedUnfairLock(initialState: TapState())
   private var tap: EventTap?
   private let panel = OverlayPanel()
+  private let hud = HudPanel()
   private var overlay: OverlayState?
   private var mouseMonitor: Any?
   private var tapRetryTimer: Timer?
@@ -285,38 +286,53 @@ final class Controller {
     case .last:
       target = toggleTarget(history: history, columns: columns())
     }
-    if let target { switchTo(target) }
+    let cols = columns()
+    let message = hudMessage(
+      action: action, from: focusAnchor(cols), target: target, columns: cols)
+    guard overlay == nil else { return }
+    if let target {
+      if switchTo(target) {
+        hud.show(message, frame: tracker.instances.first { $0.key == target }?.frame)
+      } else {
+        hud.show(hudWindowClosed, frame: tracker.focusedFrame)
+      }
+    } else {
+      hud.show(message, frame: tracker.focusedFrame)
+    }
   }
 
   /// Focuses `key` unless it is gone: a window must still be in the tracker's cache and still
   /// listed by the WindowServer (the cache can lag a close; raising a dead window ID would bring
   /// the app forward on another window), and a windowless app item's process must still be
   /// running. A gone item is dropped silently and its app re-enumerated.
-  private func switchTo(_ key: WindowKey) {
+  @discardableResult
+  private func switchTo(_ key: WindowKey) -> Bool {
     let window = tracker.trackedWindow(key)
     if key.windowID != nil {
       guard window != nil else {
         log.debug("switch target window gone: \(key.pid) \(key.windowID ?? 0)")
-        return
+        return false
       }
       guard WindowTracker.windowExists(key) else {
         log.notice("switch target window closed: \(key.pid) \(key.windowID ?? 0); re-enumerating")
         tracker.refresh(key.pid)
-        return
+        return false
       }
     } else {
       guard let app = NSRunningApplication(processIdentifier: key.pid), !app.isTerminated else {
         log.debug("switch target app gone: \(key.pid)")
-        return
+        return false
       }
     }
     Focus.activate(key, window: window)
+    return true
   }
 
   // MARK: Overlay
 
   private func openOverlay(since start: ContinuousClock.Instant) {
     guard overlay == nil else { return }  // already open: ignore the hotkey
+    hud.hide()
     let cols = columns()
     let state = OverlayState(columns: cols, groupNames: store.groupNames, selecting: focusAnchor(cols))
     overlay = state

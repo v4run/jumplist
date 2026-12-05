@@ -2,6 +2,19 @@ import AppKit
 import JumplistCore
 import SwiftUI
 
+/// The screen holding the center of `frame` (AppKit coordinates), or the mouse's screen when the
+/// frame is unknown or off every screen.
+@MainActor
+func screenForFrame(_ frame: CGRect?) -> NSScreen? {
+  if let f = frame,
+    let s = NSScreen.screens.first(where: { NSPointInRect(NSPoint(x: f.midX, y: f.midY), $0.frame) })
+  {
+    return s
+  }
+  let mouse = NSEvent.mouseLocation
+  return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+}
+
 /// The overlay window: a borderless, non-activating panel that never becomes key. Keys reach the
 /// overlay through the event tap, so the frontmost app keeps focus (Esc changes nothing).
 /// Created once and kept ordered out between uses.
@@ -49,14 +62,7 @@ final class OverlayPanel {
     _ state: OverlayState, groupNames: [String], focusedKey: WindowKey? = nil,
     focusedFrame: CGRect? = nil
   ) {
-    if let f = focusedFrame,
-      let s = NSScreen.screens.first(where: { NSPointInRect(NSPoint(x: f.midX, y: f.midY), $0.frame) })
-    {
-      screen = s
-    } else {
-      let mouse = NSEvent.mouseLocation
-      screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
-    }
+    screen = screenForFrame(focusedFrame)
     model.focusedKey = focusedKey
     firstColumn = 0
     render(state, groupNames: groupNames)

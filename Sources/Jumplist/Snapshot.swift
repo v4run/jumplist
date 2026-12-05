@@ -6,7 +6,7 @@ import SwiftUI
 /// Debug-only: `JUMPLIST_SNAPSHOT=/path/out.png` renders the overlay with fake windows into
 /// `out.png` (numbers skip a hidden empty group; one row per flag; focus mark), `out-filter.png`,
 /// `out-tag.png` (selected prefill), `out-rename.png`, `out-help.png`, `out-empty.png` (no named
-/// groups: first-run hint) and `out-wide.png` (8 groups: horizontal scroll), then exits.
+/// groups: first-run hint) `out-wide.png` (8 groups: horizontal scroll), `out-hud.png` and `out-hud-none.png`, then exits.
 @MainActor
 enum Snapshot {
   static func runIfRequested() {
@@ -105,6 +105,20 @@ enum Snapshot {
     shot(empty, [], "empty")
     shot(wide, wideStore.groupNames, "wide")
     panel.hide()
+    let hud = HudPanel()
+    func hudShot(_ message: HudMessage, _ suffix: String) {
+      hud.show(message, frame: nil, hold: 30)
+      spin(0.4)
+      if let view = hud.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let url = URL(fileURLWithPath: stem + "-" + suffix + ".png")
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        print("snapshot: wrote \(url.path) (\(rep.pixelsWide)x\(rep.pixelsHigh))")
+      }
+    }
+    hudShot(.target(group: "web", position: 2, total: 3, title: "Chrome", subtitle: "staging"), "hud")
+    hudShot(.noTarget("No other window in web"), "hud-none")
+    hud.hide()
     exit(0)
   }
 }
