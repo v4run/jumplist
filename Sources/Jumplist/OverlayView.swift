@@ -312,7 +312,7 @@ private struct ModeLine: View {
     case .help:
       HStack(spacing: 6) {
         modeBadge("HELP")
-        hintText("? or esc close help")
+        hintText("? q or esc close help")
       }
     case .rename(let prompt):
       HStack(spacing: 8) {
@@ -416,11 +416,12 @@ private struct HelpSheet: View {
   static let navigate: [Entry] = [
     ("h l  ← →", "previous / next group"),
     ("j k  ↓ ↑", "next / previous item"),
+    ("⌃N ⌃P  ⌃J ⌃K", "next / previous item"),
     ("3j  2l", "a count repeats a move"),
     ("gg  G  {n}G", "first / last / nth item"),
     ("0  $", "first / last group"),
     ("g{n}  go", "group n / other"),
-    ("⇥  ⇧⇥  ⌥⇥", "next / previous item, across groups"),
+    ("⇥  ⇧⇥  ⌥⇥  ⌥⇧⇥", "next / previous item, across groups"),
   ]
   static let act: [Entry] = [
     ("⏎  ⇧⏎", "switch to the window"),
@@ -476,9 +477,9 @@ private struct HelpSheet: View {
       ForEach(Array(entries.enumerated()), id: \.offset) { _, e in
         HStack(alignment: .firstTextBaseline, spacing: 10) {
           Text(e.keys)
-            .font(.system(size: 14, weight: .medium))
+            .font(.system(size: 13, weight: .medium, design: .monospaced))
             .foregroundStyle(Color.white)
-            .frame(width: 150, alignment: .leading)
+            .frame(width: 190, alignment: .leading)
           Text(e.text)
             .font(.system(size: 12))
             .foregroundStyle(Color.white.opacity(0.7))
