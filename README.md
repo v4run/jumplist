@@ -32,7 +32,7 @@ When there are too many columns for the screen (they share 90% of its width), th
 a window of them around the current column, with `◂ n more` on the left and `n more ▸` on the
 right for the columns that are off to a side. Moving into a hidden column scrolls the window.
 
-The first time you open it with nothing grouped yet, a hint says to press `t` to tag the window.
+When nothing is grouped, a hint says to press `t` to tag the window.
 Press `?` for a help sheet that lists every key (any of `?`, Esc or `q` closes it).
 
 ## Requirements
@@ -171,7 +171,7 @@ with the keys below, and press Enter to switch.
 | `/` | Filter mode |
 | `t` | Tag mode |
 | `x` | Untag (move to `other`) |
-| `H` / `L` | Move the item to the previous / next group, or to `other` past the last one |
+| `H` / `L` | Move the item to the previous / next group (hidden groups are skipped, as with `<` / `>`), or to `other` past the last visible one |
 | `J` / `K` | Move the item down / up within its group |
 | `R` | Rename the current group (on a named group's column) |
 | `<` / `>` | Move the current group left / right: its column and number change, and hidden groups are skipped |
@@ -194,7 +194,7 @@ The best match is selected.
 | ↓ / ↑, ⌃N / ⌃P, ⌃J / ⌃K | Next / previous match across all columns |
 | ⇥ / ⇧⇥ | Next / previous match (wraps) |
 | ← / → | Previous / next column |
-| Enter | Switch to the selection |
+| Enter / ⇧Enter | Switch to the selection |
 | ⌃W or ⌥⌫ / ⌃U / ⌃H | Delete the previous word / clear the query / backspace |
 | Backspace on an empty query, or Esc | Back to normal mode |
 
@@ -208,7 +208,7 @@ alias.
 | ↓ / ↑, ⌃N / ⌃P | Choose a completion |
 | ⌃W or ⌥⌫ / ⌃U / ⌃H | Delete the previous word / clear the field / backspace |
 | ⌃D | Delete the highlighted existing group. The prompt stays open. |
-| Tab | Switch between the group and alias fields |
+| ⇥ / ⇧⇥ (and ⌥⇥ / ⌥⇧⇥) | Switch between the group and alias fields (they do not step through items here) |
 | Enter | Apply. Keeping the same group only changes the alias, and the position stays. An empty group name (or `other`) selects **no group (other)** and untags the item, like `x`; ⌃N still lets you pick a group from the list instead. |
 | ⇧Enter | Apply the group name exactly as typed, ignoring the highlighted completion |
 | Esc | Cancel |
