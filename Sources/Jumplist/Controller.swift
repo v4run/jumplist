@@ -10,6 +10,9 @@ struct TapState: Sendable {
   /// every keyDown is swallowed and forwarded to the overlay (the overlay chord, with or without
   /// ⇧, steps the selection).
   var overlayVisible = false
+  /// True while the key press that opened the overlay may still be held: its auto-repeats are
+  /// swallowed (holding the chord to open must not start stepping). Cleared by any fresh keyDown.
+  var openingPressHeld = false
 }
 
 /// What the tap callback decided for one keyDown.
@@ -192,6 +195,11 @@ final class Controller {
       let decision: TapDecision = state.withLock { s in
         let action = s.chords[chord]
         if s.overlayVisible {
+          if !isRepeat {
+            s.openingPressHeld = false
+          } else if s.openingPressHeld {
+            return .swallow
+          }
           // The overlay chord steps forward, the chord plus ⇧ steps back (repeats keep stepping).
           if action == .overlay { return .step(back: false) }
           if chord.modifiers.contains(.shift) {
@@ -205,7 +213,10 @@ final class Controller {
         if isRepeat { return .swallow }  // global hotkeys ignore auto-repeat
         // Claim the keyboard now so keys typed before the panel appears go to the overlay
         // (main-queue order guarantees they are handled after it opens).
-        if action == .overlay { s.overlayVisible = true }
+        if action == .overlay {
+          s.overlayVisible = true
+          s.openingPressHeld = true
+        }
         return .hotkey(action)
       }
       switch decision {

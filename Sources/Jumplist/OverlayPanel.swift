@@ -12,6 +12,8 @@ final class OverlayPanel {
   private let hosting: NSHostingView<OverlayView>
   /// Screen chosen at `show`; updates re-center on it rather than chasing the mouse.
   private var screen: NSScreen?
+  /// First column shown when the columns don't all fit; reset on each `show`.
+  private var firstColumn = 0
 
   var isVisible: Bool { panel.isVisible }
 
@@ -56,6 +58,7 @@ final class OverlayPanel {
       screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
     }
     model.focusedKey = focusedKey
+    firstColumn = 0
     render(state, groupNames: groupNames)
     panel.orderFrontRegardless()
   }
@@ -78,15 +81,29 @@ final class OverlayPanel {
     if case .tag = state.mode { reserve += 150 }
     let columns = state.visibleColumns
     if !columns.isEmpty, !columns.contains(where: { !$0.isOther }) { reserve += 40 }  // first-run hint
-    model.maxListHeight = max(cap - reserve, 3 * OverlayMetrics.rowHeight)
-    // Columns share 90% of the screen width (each 180...280 pt); past that they scroll sideways.
+    // Columns share 90% of the screen width (each 180...280 pt); past that a window of them is
+    // shown around the current column.
     let n = CGFloat(max(columns.count, 1))
     let maxContent = (visible.width * 0.9).rounded(.down) - 2 * OverlayMetrics.panelPadding
     let spacing = OverlayMetrics.columnSpacing * (n - 1)
     let width = min(max(((maxContent - spacing) / n).rounded(.down), OverlayMetrics.minColumnWidth),
                     OverlayMetrics.maxColumnWidth)
     model.columnWidth = width
-    model.scrollWidth = n * width + spacing > maxContent ? maxContent : nil
+    // Too many to fit: show the window of `fit` columns holding the current one, moved minimally
+    // (computed here, so the first frame drawn is already in place and no scroll can lag).
+    if n * width + spacing > maxContent {
+      let count = columns.count
+      let fit = max(1, Int((maxContent + OverlayMetrics.columnSpacing) / (width + OverlayMetrics.columnSpacing)))
+      let col = min(max(state.col, 0), count - 1)
+      if col < firstColumn { firstColumn = col }
+      if col >= firstColumn + fit { firstColumn = col - fit + 1 }
+      firstColumn = min(max(firstColumn, 0), count - fit)
+      model.columnWindow = firstColumn..<(firstColumn + fit)
+    } else {
+      model.columnWindow = nil
+    }
+    if model.columnWindow != nil { reserve += 26 }  // "n more" row
+    model.maxListHeight = max(cap - reserve, 3 * OverlayMetrics.rowHeight)
     model.state = state
     model.groupNames = groupNames
     AppIcons.prune(keeping: Set(state.visibleColumns.flatMap { $0.items.map(\.key.pid) }))

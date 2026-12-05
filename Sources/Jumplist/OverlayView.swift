@@ -15,8 +15,9 @@ final class OverlayModel {
   var focusedKey: WindowKey?
   /// Width of one column (`clamp(available / columns, 180, 280)`).
   var columnWidth: CGFloat = OverlayMetrics.maxColumnWidth
-  /// When set, the columns scroll horizontally inside this width.
-  var scrollWidth: CGFloat?
+  /// When the columns don't all fit in 90% of the screen width: the indices shown (the rest are
+  /// summarised as "n more" at the edges).
+  var columnWindow: Range<Int>?
 
   init(state: OverlayState, groupNames: [String], maxListHeight: CGFloat = 520) {
     self.state = state
@@ -88,18 +89,17 @@ struct OverlayView: View {
             .font(.system(size: 13))
             .foregroundStyle(.secondary)
             .frame(width: model.columnWidth, height: OverlayMetrics.rowHeight)
-        } else if let width = model.scrollWidth {
-          ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-              columnStack(columns, state)
+        } else if let window = model.columnWindow?.clamped(to: columns.indices), !window.isEmpty {
+          VStack(alignment: .leading, spacing: 4) {
+            HStack {
+              moreLabel(window.lowerBound, leading: true)
+              Spacer(minLength: 0)
+              moreLabel(columns.count - window.upperBound, leading: false)
             }
-            .frame(width: width)
-            .fixedSize(horizontal: false, vertical: true)
-            .onAppear { proxy.scrollTo(state.col, anchor: nil) }
-            .onChange(of: state.col) { _, c in proxy.scrollTo(c, anchor: nil) }
+            columnStack(columns, state, window: window)
           }
         } else {
-          columnStack(columns, state)
+          columnStack(columns, state, window: columns.indices)
         }
       }
       ModeLine(state: state, groupNames: model.groupNames)
@@ -117,16 +117,29 @@ struct OverlayView: View {
     .fixedSize()
   }
 
-  private func columnStack(_ columns: [Column], _ state: OverlayState) -> some View {
+  /// Columns `window` (absolute indices), so `isCurrent` compares against `state.col`.
+  private func columnStack(_ columns: [Column], _ state: OverlayState, window: Range<Int>) -> some View {
     HStack(alignment: .top, spacing: OverlayMetrics.columnSpacing) {
-      ForEach(Array(columns.enumerated()), id: \.offset) { index, column in
+      ForEach(Array(window), id: \.self) { index in
         ColumnView(
-          column: column, isCurrent: index == state.col,
+          column: columns[index], isCurrent: index == state.col,
           selectedRow: index == state.col ? state.row : nil, focusedKey: model.focusedKey,
           width: model.columnWidth, maxListHeight: model.maxListHeight
         )
-        .id(index)
       }
+    }
+  }
+
+  /// `◂ 2 more` / `3 more ▸` above the columns when some are off to that side.
+  @ViewBuilder
+  private func moreLabel(_ n: Int, leading: Bool) -> some View {
+    if n > 0 {
+      Text(leading ? "◂ \(n) more" : "\(n) more ▸")
+        .font(.system(size: 11, weight: .medium))
+        .foregroundStyle(Color.white.opacity(0.75))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
+        .background(Capsule().fill(Color.white.opacity(0.08)))
     }
   }
 
@@ -463,7 +476,7 @@ private struct HelpSheet: View {
       ForEach(Array(entries.enumerated()), id: \.offset) { _, e in
         HStack(alignment: .firstTextBaseline, spacing: 10) {
           Text(e.keys)
-            .font(.system(size: 12, weight: .medium, design: .monospaced))
+            .font(.system(size: 14, weight: .medium))
             .foregroundStyle(Color.white)
             .frame(width: 150, alignment: .leading)
           Text(e.text)
