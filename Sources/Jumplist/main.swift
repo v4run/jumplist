@@ -4,6 +4,7 @@ MainActor.assumeIsolated {
   let app = NSApplication.shared
   #if DEBUG
     Snapshot.runIfRequested()
+    WindowDump.runIfRequested()
   #endif
   let delegate = AppDelegate()
   app.delegate = delegate

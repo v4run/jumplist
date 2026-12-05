@@ -5,43 +5,25 @@ import os
 /// Brings a specific instance (and one of its windows) to the front using private SkyLight calls,
 /// following AltTab's approach. Falls back to `NSRunningApplication.activate()`.
 enum Focus {
-  private typealias SetFrontFn = @convention(c) (
-    UnsafeMutablePointer<ProcessSerialNumber>, CGWindowID, UInt32
-  ) -> CGError
-  private typealias PostEventFn = @convention(c) (
-    UnsafeMutablePointer<ProcessSerialNumber>, UnsafeMutablePointer<UInt8>
-  ) -> CGError
-  private typealias GetWindowFn = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
-  // Resolved via dlsym to avoid the deprecation warning on the public declaration.
-  private typealias GetProcessForPIDFn = @convention(c) (
-    pid_t, UnsafeMutablePointer<ProcessSerialNumber>
-  ) -> OSStatus
-
   private struct Symbols {
-    let setFront: SetFrontFn
-    let postEvent: PostEventFn
-    let getWindow: GetWindowFn
-    let getPSN: GetProcessForPIDFn
+    let setFront: PrivateAPI.SetFrontProcessFn
+    let postEvent: PrivateAPI.PostEventRecordToFn
+    let getWindow: PrivateAPI.AXGetWindowFn
+    let getPSN: PrivateAPI.GetProcessForPIDFn
   }
 
   private static let log = Logger(subsystem: "local.jumplist.Jumplist", category: "focus")
 
   @MainActor private static let symbols: Symbols? = {
-    let rtldDefault = UnsafeMutableRawPointer(bitPattern: -2)  // RTLD_DEFAULT
-    guard let sky = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
-      let sf = dlsym(sky, "_SLPSSetFrontProcessWithOptions"),
-      let pe = dlsym(sky, "SLPSPostEventRecordTo"),
-      let gw = dlsym(rtldDefault, "_AXUIElementGetWindow"),
-      let gp = dlsym(rtldDefault, "GetProcessForPID")
+    guard let sf = PrivateAPI.setFrontProcess,
+      let pe = PrivateAPI.postEventRecordTo,
+      let gw = PrivateAPI.axGetWindow,
+      let gp = PrivateAPI.getProcessForPID
     else {
       log.error("SkyLight/AX symbols unavailable; using NSRunningApplication.activate fallback")
       return nil
     }
-    return Symbols(
-      setFront: unsafeBitCast(sf, to: SetFrontFn.self),
-      postEvent: unsafeBitCast(pe, to: PostEventFn.self),
-      getWindow: unsafeBitCast(gw, to: GetWindowFn.self),
-      getPSN: unsafeBitCast(gp, to: GetProcessForPIDFn.self))
+    return Symbols(setFront: sf, postEvent: pe, getWindow: gw, getPSN: gp)
   }()
 
   @MainActor
