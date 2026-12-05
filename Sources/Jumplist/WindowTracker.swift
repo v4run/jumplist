@@ -97,10 +97,30 @@ final class WindowTracker {
     if let app = workspace.frontmostApp() { activated(app) }
   }
 
-  /// Cached frame (AppKit coordinates) of the focused window, if it is listed and has bounds.
-  var focusedFrame: CGRect? {
-    guard let f = focusedKey, f.windowID != nil else { return nil }
-    return instances.first { $0.key == f }?.frame
+  /// CG global coordinates have a top-left origin on the primary display; AppKit's is bottom-left.
+  static func appKitFrame(_ cg: CGRect?) -> CGRect? {
+    guard let cg, let h = NSScreen.screens.first?.frame.height else { return nil }
+    return CGRect(x: cg.minX, y: h - cg.maxY, width: cg.width, height: cg.height)
+  }
+
+  /// The window's current bounds in AppKit coordinates, read from the WindowServer right now
+  /// (one `CGWindowListCreateDescriptionFromArray` call, no AX), or the cached frame when that
+  /// fails. The cache only refreshes on a publish, so it can lag a move to another display.
+  func currentFrame(of key: WindowKey?) -> CGRect? {
+    guard let key, let wid = key.windowID else { return nil }
+    var pointers = [UnsafeRawPointer(bitPattern: UInt(wid))]
+    let array = pointers.withUnsafeMutableBufferPointer {
+      CFArrayCreate(nil, $0.baseAddress, $0.count, nil)
+    }
+    if let array, let descriptions = CGWindowListCreateDescriptionFromArray(array) as? [[CFString: Any]],
+      let d = descriptions.first(where: { ($0[kCGWindowNumber] as? NSNumber)?.uint32Value == wid }),
+      let bdict = d[kCGWindowBounds] as? NSDictionary,
+      let bounds = CGRect(dictionaryRepresentation: bdict),
+      let frame = Self.appKitFrame(bounds)
+    {
+      return frame
+    }
+    return instances.first { $0.key == key }?.frame
   }
 
   /// The cached window for `key` (its AX element is used by Focus).
@@ -234,12 +254,7 @@ final class WindowTracker {
   }
 
   private func rebuild() {
-    // CG global coordinates have a top-left origin on the primary display; AppKit's is bottom-left.
-    let primaryHeight = NSScreen.screens.first?.frame.height
-    func appKitFrame(_ cg: CGRect?) -> CGRect? {
-      guard let cg, let h = primaryHeight else { return nil }
-      return CGRect(x: cg.minX, y: h - cg.maxY, width: cg.width, height: cg.height)
-    }
+    let appKitFrame = Self.appKitFrame
     instances = apps.values.sorted { $0.pid < $1.pid }.flatMap { app -> [Instance] in
       let ws = windows[app.pid] ?? []
       let hidden = hiddenPIDs.contains(app.pid)

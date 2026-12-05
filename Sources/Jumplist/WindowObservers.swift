@@ -38,6 +38,7 @@ final class WindowObservers: @unchecked Sendable {
   private static let windowNotifications: [String] = [
     kAXUIElementDestroyedNotification, kAXTitleChangedNotification,
     kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification,
+    kAXWindowMovedNotification, kAXWindowResizedNotification,  // keep cached frames (screen choice) fresh
   ]
 
   /// Per-app callback context; the observer holds it unretained, `attached` keeps it alive.
