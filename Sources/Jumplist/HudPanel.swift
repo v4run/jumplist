@@ -94,6 +94,11 @@ final class HudPanel {
         y: (visible.minY + visible.height / 6 - size.height / 2).rounded(),
         width: size.width, height: size.height),
       display: true)
+    // Cancel any in-flight fade animation (a plain `alphaValue = 1` can lose to it).
+    NSAnimationContext.runAnimationGroup { ctx in
+      ctx.duration = 0
+      panel.animator().alphaValue = 1
+    }
     panel.alphaValue = 1
     panel.orderFrontRegardless()
     hideTask = Task { [weak self] in
