@@ -1,9 +1,14 @@
 # Jumplist
 
-Jumplist is a menu-bar app switcher for macOS. Every running app instance (each process, so two
-Chrome profiles count as two) goes into a named **group** or into `other`. Global hotkeys move
-between instances in a group and between groups. A column overlay with vim-style keys lets you
-pick, filter and tag instances.
+Jumplist is a menu-bar app switcher for macOS. Every window is an **item**, so three Chrome
+windows are three items. Items go into a named **group** or into `other`. Global hotkeys move
+between items in a group and between groups. A column overlay with vim-style keys lets you
+pick, filter and tag items. Windows on every Space are listed, including full-screen windows,
+and switching to one moves you to its Space. An app with no windows shows as one windowless item.
+
+Each overlay row is one line: the app name, then ` · ` and the window title, truncated at the
+tail. A column with more rows than fit (the panel is at most 80% of the screen height) scrolls
+to keep the selection visible.
 
 ## Requirements
 
@@ -69,23 +74,25 @@ last          = "alt-`"
   file is kept. A multi-line array becomes one line. If the file's `groups` value cannot be
   rewritten safely (for example, a missing `]`), the file is left alone and the new group exists
   only until the next reload.
-- Membership is per process and held only in memory. Which instance is in which group, and its
-  alias, is lost when that app quits or Jumplist restarts. Only the group names are saved.
+- Membership is per window and held only in memory. Tags die with the window: closing a window
+  (or quitting its app, or restarting Jumplist) drops its group and alias. Only the group names
+  are saved. A windowless app item that you tagged carries over: when the app opens its first
+  window, that window inherits the tag.
 
 ## Global hotkeys (defaults)
 
 | Keys | Action |
 | --- | --- |
 | ⌥⇥ | Open the overlay. Press it again while the overlay is open to close it. |
-| ⌥] / ⌥[ | Next / previous instance in the frontmost instance's group (wraps) |
-| ⌥} / ⌥{ | Next / previous group (wraps). Goes to the instance you used last in that group. |
-| ⌥` | Switch back to the previously active instance |
+| ⌥] / ⌥[ | Next / previous item in the frontmost item's group (wraps) |
+| ⌥} / ⌥{ | Next / previous group (wraps). Goes to the item you used last in that group. |
+| ⌥` | Switch back to the previously active item |
 
 Hotkeys ignore auto-repeat.
 
 ## Overlay keys
 
-The overlay opens with the frontmost instance selected. While it is open, it captures every key.
+The overlay opens with the frontmost item selected. While it is open, it captures every key.
 Clicking anywhere outside it, or activating another app, closes it.
 
 **Normal mode**
@@ -97,13 +104,13 @@ Clicking anywhere outside it, or activating another app, closes it.
 | `gg` / `G` | First / last item in the column |
 | `0` / `$` | First / last column |
 | `g1` … `g9` | Jump to column N |
-| Enter | Switch to the selected instance and close |
+| Enter | Switch to the selected item and close |
 | Esc | Close without changing focus |
 | `/` | Filter mode |
 | `t` | Tag mode |
 | `x` | Untag (move to `other`) |
-| `H` / `L` | Move the instance to the previous / next group, including empty groups and `other` |
-| `J` / `K` | Move the instance down / up within its group |
+| `H` / `L` | Move the item to the previous / next group, including empty groups and `other` |
+| `J` / `K` | Move the item down / up within its group |
 
 You can keep holding ⌥ after ⌥⇥. The keys still work, so ⌥J acts as `j`.
 
@@ -117,7 +124,7 @@ The best match is selected.
 | Enter | Switch to the selection |
 | Backspace on an empty query, or Esc | Back to normal mode |
 
-**Tag mode** (`t`): the group field starts with the instance's current group, or empty if it is
+**Tag mode** (`t`): the group field starts with the item's current group, or empty if it is
 in `other`. The alias field starts with its current alias.
 
 | Keys | Action |
@@ -142,6 +149,10 @@ login item that points into it breaks.
   touch your real config.
 - `JUMPLIST_SNAPSHOT=/path/out.png` works in debug builds only. It renders the overlay with fake
   data to `out.png`, `out-filter.png` and `out-tag.png`, then exits.
+- `JUMPLIST_DUMP_WINDOWS=/path/out.json` works in debug builds only. It writes the windows of
+  every regular app (as Jumplist sees them) to a JSON file, then exits.
+- `JUMPLIST_FOCUS_TEST=<windowID>` (or `<pid>:0` for a windowless app item) works in debug
+  builds only. It focuses that item, prints the frontmost app's focused window, and exits.
 
 ## Troubleshooting
 
@@ -150,6 +161,9 @@ login item that points into it breaks.
   created. Jumplist retries every 2 s for about 30 s. After that, remove and re-add Jumplist in
   the Accessibility settings and relaunch it. This usually happens after the signing identity
   changes.
+- **The menu says "Accessibility: Not granted" after you enabled it.** Run
+  `tccutil reset Accessibility local.jumplist.Jumplist`, then grant Accessibility to Jumplist
+  again and relaunch.
 - **The overlay closed while you were typing.** macOS sometimes disables the event tap briefly.
   Jumplist turns it back on and closes the overlay, because keys typed in that window went to the
   frontmost app.

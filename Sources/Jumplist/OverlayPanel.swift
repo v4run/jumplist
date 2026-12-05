@@ -59,18 +59,25 @@ final class OverlayPanel {
 
   private func render(_ state: OverlayState, groupNames: [String]) {
     let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-    // Header, padding and mode line take roughly 4 rows; the tag list a few more.
-    model.maxRows = max(Int(visible.height * 0.8 / OverlayMetrics.rowHeight) - 6, 3)
+    // Panel is capped at 80% of the screen; header, padding and mode line take ~130 pt,
+    // the tag prompt (field row, completions, hint) roughly 150 more.
+    let cap = (visible.height * 0.8).rounded(.down)
+    var reserve: CGFloat = 130
+    if case .tag = state.mode { reserve += 150 }
+    model.maxListHeight = max(cap - reserve, 3 * OverlayMetrics.rowHeight)
     model.state = state
     model.groupNames = groupNames
     AppIcons.prune(keeping: Set(state.visibleColumns.flatMap { $0.items.map(\.key.pid) }))
     hosting.layoutSubtreeIfNeeded()
-    let size = hosting.fittingSize
+    var size = hosting.fittingSize
+    size.height = min(size.height, (visible.height * 0.8).rounded(.down))
     let origin = NSPoint(
       x: (visible.midX - size.width / 2).rounded(),
       y: (visible.midY - size.height / 2 + visible.height * 0.08).rounded())
     panel.setFrame(NSRect(origin: origin, size: size), display: true)
   }
+
+  var contentView: NSView? { panel.contentView }
 
   /// Current frame (for the debug snapshot path).
   var frame: NSRect { panel.frame }

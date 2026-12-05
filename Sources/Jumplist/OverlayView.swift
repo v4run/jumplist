@@ -9,13 +9,13 @@ final class OverlayModel {
   var state: OverlayState
   /// Needed for `tagOptions`; `OverlayState` keeps its own copy internal.
   var groupNames: [String]
-  /// Rows shown per column before the column windows around the selection.
-  var maxRows: Int
+  /// Tallest a column's row list may be before it scrolls.
+  var maxListHeight: CGFloat
 
-  init(state: OverlayState, groupNames: [String], maxRows: Int = 14) {
+  init(state: OverlayState, groupNames: [String], maxListHeight: CGFloat = 520) {
     self.state = state
     self.groupNames = groupNames
-    self.maxRows = maxRows
+    self.maxListHeight = maxListHeight
   }
 }
 
@@ -39,8 +39,9 @@ enum AppIcons {
 }
 
 enum OverlayMetrics {
-  static let columnWidth: CGFloat = 220
-  static let rowHeight: CGFloat = 40
+  static let columnWidth: CGFloat = 280
+  static let rowHeight: CGFloat = 32
+  static let rowSpacing: CGFloat = 2
   static let iconSize: CGFloat = 22
 }
 
@@ -64,7 +65,7 @@ struct OverlayView: View {
           ForEach(Array(columns.enumerated()), id: \.offset) { index, column in
             ColumnView(
               number: index + 1, column: column, isCurrent: index == state.col,
-              selectedRow: index == state.col ? state.row : nil, maxRows: model.maxRows)
+              selectedRow: index == state.col ? state.row : nil, maxListHeight: model.maxListHeight)
           }
         }
       }
@@ -94,10 +95,13 @@ private struct ColumnView: View {
   let column: Column
   let isCurrent: Bool
   let selectedRow: Int?
-  let maxRows: Int
+  let maxListHeight: CGFloat
 
   var body: some View {
-    let range = visibleRange()
+    let selectedKey = selectedRow.flatMap { column.items.indices.contains($0) ? column.items[$0].key : nil }
+    let naturalHeight =
+      CGFloat(column.items.count) * (OverlayMetrics.rowHeight + OverlayMetrics.rowSpacing)
+      - OverlayMetrics.rowSpacing
     VStack(alignment: .leading, spacing: 2) {
       Text("\(number) \(column.name)".uppercased())
         .font(.system(size: 10, weight: .semibold))
@@ -105,12 +109,18 @@ private struct ColumnView: View {
         .foregroundStyle(isCurrent ? accent : Color.secondary)
         .padding(.horizontal, 8)
         .padding(.bottom, 4)
-      if range.lowerBound > 0 { moreLabel("↑ \(range.lowerBound) more") }
-      ForEach(range, id: \.self) { i in
-        RowView(item: column.items[i], isSelected: i == selectedRow)
-      }
-      if range.upperBound < column.items.count {
-        moreLabel("↓ \(column.items.count - range.upperBound) more")
+      ScrollViewReader { proxy in
+        ScrollView(.vertical, showsIndicators: false) {
+          VStack(alignment: .leading, spacing: OverlayMetrics.rowSpacing) {
+            ForEach(column.items, id: \.key) { item in
+              RowView(item: item, isSelected: item.key == selectedKey).id(item.key)
+            }
+          }
+        }
+        .frame(height: min(naturalHeight, maxListHeight))
+        .onAppear { reveal(selectedKey, proxy) }
+        .onChange(of: selectedKey) { _, key in reveal(key, proxy) }
+        .onChange(of: column.items.count) { _, _ in reveal(selectedKey, proxy) }
       }
     }
     .padding(6)
@@ -124,21 +134,10 @@ private struct ColumnView: View {
     )
   }
 
-  /// Keeps the selection in view when a column has more items than fit.
-  private func visibleRange() -> Range<Int> {
-    let count = column.items.count
-    let limit = max(maxRows, 3)
-    guard count > limit else { return 0..<count }
-    let sel = selectedRow ?? 0
-    let start = min(max(sel - limit / 2, 0), count - limit)
-    return start..<(start + limit)
-  }
-
-  private func moreLabel(_ text: String) -> some View {
-    Text(text)
-      .font(.system(size: 10))
-      .foregroundStyle(.tertiary)
-      .padding(.horizontal, 8)
+  /// Minimal scroll (no animation) that keeps the selected row visible.
+  private func reveal(_ key: WindowKey?, _ proxy: ScrollViewProxy) {
+    guard let key else { return }
+    proxy.scrollTo(key, anchor: nil)
   }
 }
 
@@ -152,19 +151,10 @@ private struct RowView: View {
         .resizable()
         .interpolation(.high)
         .frame(width: OverlayMetrics.iconSize, height: OverlayMetrics.iconSize)
-      VStack(alignment: .leading, spacing: 1) {
-        Text(item.title)
-          .font(.system(size: 13, weight: .medium))
-          .foregroundStyle(Color.white)
-          .lineLimit(1)
-        if let subtitle = item.subtitle {
-          Text(subtitle)
-            .font(.system(size: 11))
-            .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.white.opacity(0.5))
-            .lineLimit(1)
-            .truncationMode(.middle)
-        }
-      }
+      line
+        .font(.system(size: 13))
+        .lineLimit(1)
+        .truncationMode(.tail)
       Spacer(minLength: 0)
     }
     .padding(.horizontal, 8)
@@ -173,6 +163,15 @@ private struct RowView: View {
       RoundedRectangle(cornerRadius: 7, style: .continuous)
         .fill(isSelected ? accent : Color.clear)
     )
+  }
+
+  /// `App · subtitle`, the subtitle in secondary colour.
+  private var line: Text {
+    let name = Text(item.title).fontWeight(.medium).foregroundStyle(Color.white)
+    guard let subtitle = item.subtitle, !subtitle.isEmpty else { return name }
+    let rest = Text(" · " + subtitle)
+      .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.white.opacity(0.5))
+    return Text("\(name)\(rest)")
   }
 }
 
