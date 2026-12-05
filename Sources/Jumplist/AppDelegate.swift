@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var statusItem: NSStatusItem?
   private var trustTimer: Timer?
   private var trusted = false
-  private let workspace = WorkspaceMonitor()
+  private let tracker = WindowTracker(workspace: WorkspaceMonitor())
   private var controller: Controller?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -48,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   private func startController() {
     guard controller == nil else { return }
-    let c = Controller(workspace: workspace, configFile: configFile)
+    let c = Controller(tracker: tracker, configFile: configFile)
     c.onHotkeysAvailabilityChange = { [weak self] in self?.rebuildMenu() }
     controller = c
     rebuildMenu()

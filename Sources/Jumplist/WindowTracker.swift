@@ -2,6 +2,7 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 import JumplistCore
+import os
 
 /// One switchable window of a process.
 struct TrackedWindow: @unchecked Sendable {  // AXUIElement is an immutable CF handle
@@ -12,18 +13,216 @@ struct TrackedWindow: @unchecked Sendable {  // AXUIElement is an immutable CF h
   var isFullScreen: Bool
 }
 
-enum WindowTracker {
+/// Live per-window cache of every tracked app, kept current by per-app AX observers
+/// (`WindowObservers`) and NSWorkspace events (`WorkspaceMonitor`). Readers on main (overlay,
+/// hotkeys) only ever see the cached snapshot; all AX and WindowServer work runs on background
+/// queues and results are published back to main.
+@MainActor
+final class WindowTracker {
+  /// The cached snapshot. Apps with no switchable windows appear as one `(pid, nil)` instance.
+  private(set) var instances: [Instance] = []
+  /// The focused window of the frontmost tracked app (`(pid, nil)` if unknown).
+  private(set) var focusedKey: WindowKey?
+  /// Fires after the snapshot (window keys or titles) changes.
+  var onChange: (() -> Void)?
+  /// Fires when the focused window changes system-wide.
+  var onFocus: ((WindowKey) -> Void)?
+
+  private let workspace: WorkspaceMonitor
+  private var apps: [Int32: AppInfo] = [:]
+  private var windows: [Int32: [TrackedWindow]] = [:]
+  private var frontmostPID: Int32?
+  private var started = false
+  private let observers = WindowObservers()
+  private let enumerator = DebouncedEnumerator()
+  private let focusQueue = DispatchQueue(label: "local.jumplist.focus", qos: .userInitiated)
+  private let log = Logger(subsystem: "local.jumplist.Jumplist", category: "tracker")
+
+  init(workspace: WorkspaceMonitor) {
+    self.workspace = workspace
+  }
+
+  func start() {
+    guard !started else { return }
+    started = true
+    enumerator.setPublisher { [weak self] results, elapsed in
+      DispatchQueue.main.async { MainActor.assumeIsolated { self?.publish(results, elapsed: elapsed) } }
+    }
+    let enumerator = enumerator
+    let focusQueue = focusQueue
+    observers.start { [weak self] pid, event in
+      // Observer thread: hand off without AX work.
+      switch event {
+      case .windows:
+        enumerator.request([pid])
+      case .focus(let box):
+        focusQueue.async { [weak self] in
+          let key = WindowKey(pid: pid, windowID: Self.windowID(of: box.element))
+          DispatchQueue.main.async { MainActor.assumeIsolated { self?.focusResolved(key) } }
+        }
+      }
+    }
+
+    workspace.onLaunch = { [weak self] app in self?.track(app) }
+    workspace.onTerminate = { [weak self] pid in self?.untrack(pid) }
+    workspace.onActivate = { [weak self] app in self?.activated(app) }
+    workspace.onSpaceChange = { [weak self] in self?.resyncAll() }
+    workspace.start()
+
+    for app in workspace.regularApps() {
+      apps[app.pid] = app
+      observers.add(pid: app.pid)
+    }
+    rebuild()
+    onChange?()
+    enumerator.request(Array(apps.keys), delay: .milliseconds(0))
+    if let app = workspace.frontmostApp() { activated(app) }
+  }
+
+  /// The cached window for `key` (its AX element is used by Focus).
+  func trackedWindow(_ key: WindowKey) -> TrackedWindow? {
+    windows[key.pid]?.first { $0.key == key }
+  }
+
+  // MARK: Workspace events
+
+  private func track(_ app: AppInfo) {
+    guard apps[app.pid] == nil else { return }
+    apps[app.pid] = app
+    observers.add(pid: app.pid)
+    enumerator.request([app.pid])
+    log.debug("track pid \(app.pid) \(app.name, privacy: .public)")
+    rebuild()
+    onChange?()
+  }
+
+  private func untrack(_ pid: Int32) {
+    guard apps.removeValue(forKey: pid) != nil else { return }
+    windows[pid] = nil
+    observers.remove(pid: pid)
+    if frontmostPID == pid { frontmostPID = nil }
+    if focusedKey?.pid == pid { focusedKey = nil }
+    log.debug("untrack pid \(pid)")
+    rebuild()
+    onChange?()
+  }
+
+  /// App activation: the focused window is that app's, read off main; also re-syncs its windows.
+  private func activated(_ app: AppInfo) {
+    track(app)  // an app may turn regular after launch
+    frontmostPID = app.pid
+    enumerator.request([app.pid])
+    let pid = app.pid
+    focusQueue.async { [weak self] in
+      let key = WindowKey(pid: pid, windowID: Self.focusedWindowID(pid: pid))
+      DispatchQueue.main.async { MainActor.assumeIsolated { self?.focusResolved(key) } }
+    }
+  }
+
+  private func resyncAll() {
+    log.debug("space changed; re-enumerating \(self.apps.count) apps")
+    enumerator.request(Array(apps.keys))
+  }
+
+  // MARK: Results (main)
+
+  private func publish(_ results: [Int32: [TrackedWindow]], elapsed: Duration) {
+    var changed: [Int32] = []
+    for (pid, new) in results where apps[pid] != nil {
+      let old = windows[pid] ?? []
+      if old.map(\.key) != new.map(\.key) || old.map(\.title) != new.map(\.title) {
+        changed.append(pid)
+      }
+      windows[pid] = new  // always refresh elements and minimized/full-screen state
+    }
+    log.debug("enumerated \(results.count) app(s) in \(elapsed.milliseconds, format: .fixed(precision: 1)) ms")
+    guard !changed.isEmpty else { return }
+    for pid in changed {
+      log.info("pid \(pid) \(self.apps[pid]?.name ?? "?", privacy: .public): \(self.windows[pid]?.count ?? 0) window(s)")
+    }
+    rebuild()
+    onChange?()
+  }
+
+  /// Records the frontmost app's focused window, even if the cache doesn't hold it yet (then
+  /// re-enumerates so the next snapshot adds it).
+  private func focusResolved(_ key: WindowKey) {
+    guard key.pid == frontmostPID, apps[key.pid] != nil else { return }  // stale
+    if key.windowID != nil, trackedWindow(key) == nil { enumerator.request([key.pid]) }
+    guard key != focusedKey else { return }
+    focusedKey = key
+    log.debug("focus pid \(key.pid) window \(key.windowID.map(String.init) ?? "nil", privacy: .public)")
+    onFocus?(key)
+  }
+
+  private func rebuild() {
+    instances = apps.values.sorted { $0.pid < $1.pid }.flatMap { app -> [Instance] in
+      let ws = windows[app.pid] ?? []
+      if ws.isEmpty {
+        return [Instance(key: WindowKey(pid: app.pid), appName: app.name, bundleID: app.bundleID,
+                         launchDate: app.launchDate)]
+      }
+      return ws.map {
+        Instance(key: $0.key, appName: app.name, bundleID: app.bundleID,
+                 launchDate: app.launchDate, windowTitle: $0.title)
+      }
+    }
+  }
+
+  // MARK: Focus queries (focusQueue)
+
+  nonisolated private static func focusedWindowID(pid: Int32) -> UInt32? {
+    let app = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app, 0.25)
+    var v: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &v) == .success,
+      let v, CFGetTypeID(v) == AXUIElementGetTypeID()
+    else { return nil }
+    return windowID(of: v as! AXUIElement)
+  }
+
+  nonisolated private static func windowID(of element: AXUIElement) -> UInt32? {
+    guard let getWindow = PrivateAPI.axGetWindow else { return nil }
+    AXUIElementSetMessagingTimeout(element, 0.25)
+    var wid: CGWindowID = 0
+    guard getWindow(element, &wid) == .success, wid != 0 else { return nil }
+    return wid
+  }
+}
+
+// MARK: - Enumeration (blocking; background queues only)
+
+/// One WindowServer snapshot (window IDs on every Space + their descriptions), grouped by
+/// owner PID, so enumerating many apps fetches the system-wide list once.
+struct WindowServerSnapshot: Sendable {
+  fileprivate var byPID: [Int32: [WindowTracker.CGWindow]]
+}
+
+nonisolated extension WindowTracker {
   private static let axTimeout: Float = 0.25
   /// Wall-clock budget for one app's remote-token scan.
   private static let scanBudget: Duration = .milliseconds(250)
 
   /// Switchable windows of `pid` across all Spaces (including full-screen and minimized).
-  /// Blocking (WindowServer + AX IPC): never call on the main thread. Returns `[]` when no window
-  /// passes `isSwitchable`; the caller then shows the windowless `(pid, nil)` app item.
-  /// Windows left without an AX element are kept only when resolution was incomplete (AX failed,
-  /// a symbol is missing, or the scan hit its budget); see `switchableWindows`.
-  nonisolated static func enumerate(pid: Int32) -> [TrackedWindow] {
-    let cgWindows = windowServerWindows(pid: pid)
+  /// Blocking (WindowServer + AX IPC): never call on the main thread.
+  static func enumerate(pid: Int32) -> [TrackedWindow] {
+    enumerate(pid: pid, in: windowServerSnapshot())
+  }
+
+  /// `enumerate(pid:)` for several apps, sharing one WindowServer snapshot.
+  static func enumerate(pids: some Collection<Int32>) -> [Int32: [TrackedWindow]] {
+    let snapshot = windowServerSnapshot()
+    var out: [Int32: [TrackedWindow]] = [:]
+    for pid in pids { out[pid] = enumerate(pid: pid, in: snapshot) }
+    return out
+  }
+
+  /// Returns `[]` when no window passes `isSwitchable`; the caller then shows the windowless
+  /// `(pid, nil)` app item. Windows left without an AX element are kept only when resolution was
+  /// incomplete (AX failed, a symbol is missing, or the scan hit its budget); see
+  /// `switchableWindows`.
+  static func enumerate(pid: Int32, in snapshot: WindowServerSnapshot) -> [TrackedWindow] {
+    let cgWindows = snapshot.byPID[pid] ?? []
     guard !cgWindows.isEmpty else { return [] }
     let wanted = Set(cgWindows.map(\.id))
 
@@ -62,35 +261,36 @@ enum WindowTracker {
 
   // MARK: - WindowServer
 
-  private struct CGWindow {
+  fileprivate struct CGWindow: Sendable {
     var id: UInt32
     var bounds: CGRect
     var layer: Int
   }
 
-  /// Window IDs of `pid` on every Space, in WindowServer order, with bounds and layer.
+  /// Windows on every Space, in WindowServer order, with bounds and layer, grouped by owner PID.
   /// Reads only kCGWindowNumber/OwnerPID/Bounds/Layer (no kCGWindowName: no Screen Recording).
-  private static func windowServerWindows(pid: Int32) -> [CGWindow] {
+  static func windowServerSnapshot() -> WindowServerSnapshot {
     let ids = allSpaceWindowIDs()
-    guard !ids.isEmpty else { return [] }
+    guard !ids.isEmpty else { return WindowServerSnapshot(byPID: [:]) }
     var pointers = ids.map { UnsafeRawPointer(bitPattern: UInt($0)) }
     let array = pointers.withUnsafeMutableBufferPointer {
       CFArrayCreate(nil, $0.baseAddress, $0.count, nil)
     }
     guard let array,
       let descriptions = CGWindowListCreateDescriptionFromArray(array) as? [[CFString: Any]]
-    else { return [] }
+    else { return WindowServerSnapshot(byPID: [:]) }
     var seen = Set<UInt32>()
-    var out: [CGWindow] = []
+    var out: [Int32: [CGWindow]] = [:]
     for d in descriptions {
-      guard (d[kCGWindowOwnerPID] as? NSNumber)?.int32Value == pid,
+      guard let pid = (d[kCGWindowOwnerPID] as? NSNumber)?.int32Value,
         let id = (d[kCGWindowNumber] as? NSNumber)?.uint32Value, seen.insert(id).inserted,
         let bdict = d[kCGWindowBounds] as? NSDictionary,
         let bounds = CGRect(dictionaryRepresentation: bdict)
       else { continue }
-      out.append(CGWindow(id: id, bounds: bounds, layer: (d[kCGWindowLayer] as? NSNumber)?.intValue ?? 0))
+      out[pid, default: []].append(
+        CGWindow(id: id, bounds: bounds, layer: (d[kCGWindowLayer] as? NSNumber)?.intValue ?? 0))
     }
-    return out
+    return WindowServerSnapshot(byPID: out)
   }
 
   /// Every window ID on every managed Space (all displays, including full-screen Spaces), via
@@ -181,20 +381,26 @@ enum WindowTracker {
       var wid: CGWindowID = 0
       let err = getWindow(el, &wid)
       if err == .cannotComplete { return (out, false) }  // app not answering
-      guard err == .success, remaining.contains(wid),
-        string(el, kAXRoleAttribute) == kAXWindowRole
-      else { continue }
+      guard err == .success, remaining.contains(wid) else { continue }
+      let (role, roleErr) = stringResult(el, kAXRoleAttribute)
+      if roleErr == .cannotComplete { return (out, false) }
+      guard role == kAXWindowRole else { continue }
       out[wid] = el
       remaining.remove(wid)
       if remaining.isEmpty { break }
     }
-    return (out, true)
+    // The last IDs may have run past the budget.
+    return (out, remaining.isEmpty || ContinuousClock.now < deadline)
   }
 
   private static func string(_ el: AXUIElement, _ attr: String) -> String? {
+    stringResult(el, attr).0
+  }
+
+  private static func stringResult(_ el: AXUIElement, _ attr: String) -> (String?, AXError) {
     var v: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(el, attr as CFString, &v) == .success else { return nil }
-    return v as? String
+    let err = AXUIElementCopyAttributeValue(el, attr as CFString, &v)
+    return (err == .success ? v as? String : nil, err)
   }
 
   private static func bool(_ el: AXUIElement, _ attr: String) -> Bool {

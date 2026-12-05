@@ -1,14 +1,29 @@
 import AppKit
-import ApplicationServices
-import JumplistCore
 
-/// Tracks running regular-policy apps (excluding Jumplist itself) via NSWorkspace notifications.
+/// What the tracker needs to know about a running regular-policy app.
+struct AppInfo: Sendable {
+  var pid: Int32
+  var name: String
+  var bundleID: String?
+  var launchDate: Date?
+
+  init(_ app: NSRunningApplication) {
+    pid = app.processIdentifier
+    name = app.localizedName ?? app.bundleIdentifier ?? "pid \(app.processIdentifier)"
+    bundleID = app.bundleIdentifier
+    launchDate = app.launchDate
+  }
+}
+
+/// Reports regular-policy apps (excluding Jumplist itself) launching, terminating and activating,
+/// and Space changes, via NSWorkspace notifications. No AX calls.
 @MainActor
 final class WorkspaceMonitor {
-  /// Fired when the set of running instances may have changed (launch, terminate).
-  var onChange: (() -> Void)?
-  /// Fired when a tracked instance becomes frontmost.
-  var onActivate: ((Int32) -> Void)?
+  var onLaunch: ((AppInfo) -> Void)?
+  var onTerminate: ((Int32) -> Void)?
+  /// A tracked app became frontmost.
+  var onActivate: ((AppInfo) -> Void)?
+  var onSpaceChange: (() -> Void)?
 
   private let ownPID = ProcessInfo.processInfo.processIdentifier
   private var observers: [NSObjectProtocol] = []
@@ -16,88 +31,54 @@ final class WorkspaceMonitor {
   func start() {
     guard observers.isEmpty else { return }
     let center = NSWorkspace.shared.notificationCenter
-    for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
-      observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-        MainActor.assumeIsolated { self?.onChange?() }
-      })
-    }
+    observe(center, NSWorkspace.didLaunchApplicationNotification) { $0.onLaunch?($1) }
+    observe(center, NSWorkspace.didActivateApplicationNotification) { $0.onActivate?($1) }
+    // Terminate is reported whatever the app's policy: removing an untracked PID is a no-op.
     observers.append(center.addObserver(
-      forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+      forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
     ) { [weak self] note in
-      let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-      let pid = app?.processIdentifier
-      let regular = app?.activationPolicy == .regular
+      let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
+        .processIdentifier
       MainActor.assumeIsolated {
-        guard let self, let pid, regular, pid != self.ownPID else { return }
-        self.onActivate?(pid)
+        guard let self, let pid, pid != self.ownPID else { return }
+        self.onTerminate?(pid)
+      }
+    })
+    observers.append(center.addObserver(
+      forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.onSpaceChange?() }
+    })
+  }
+
+  /// Delivers `AppInfo` for regular-policy apps other than Jumplist.
+  private func observe(
+    _ center: NotificationCenter, _ name: Notification.Name,
+    _ handler: @escaping @MainActor (WorkspaceMonitor, AppInfo) -> Void
+  ) {
+    observers.append(center.addObserver(forName: name, object: nil, queue: .main) {
+      [weak self] note in
+      let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+      let info = app.flatMap { $0.activationPolicy == .regular ? AppInfo($0) : nil }
+      MainActor.assumeIsolated {
+        guard let self, let info, info.pid != self.ownPID else { return }
+        handler(self, info)
       }
     })
   }
 
-  private func regularApps() -> [NSRunningApplication] {
+  /// Running regular-policy apps other than Jumplist.
+  func regularApps() -> [AppInfo] {
     NSWorkspace.shared.runningApplications.filter {
       $0.activationPolicy == .regular && $0.processIdentifier != ownPID && !$0.isTerminated
-    }
+    }.map(AppInfo.init)
   }
 
-  /// Keys of all tracked instances (cheap; no AX calls).
-  var runningKeys: [WindowKey] { regularApps().map { WindowKey(pid: $0.processIdentifier) } }
-
-  /// Which instances get their focused-window title fetched (an AX round-trip each).
-  enum TitlePolicy {
-    /// No AX calls at all (global hotkeys only need PIDs and ordering).
-    case none
-    /// Only apps with more than one running instance (the overlay's subtitles).
-    case duplicates
-    /// Every instance.
-    case all
-  }
-
-  /// Running instances, with window titles fetched according to `titles`.
-  func instances(titles: TitlePolicy) -> [Instance] {
-    let apps = regularApps()
-    func key(_ a: NSRunningApplication) -> String {
-      a.bundleIdentifier ?? a.localizedName ?? "pid\(a.processIdentifier)"
-    }
-    var counts: [String: Int] = [:]
-    for a in apps { counts[key(a), default: 0] += 1 }
-    return apps.map { a in
-      let pid = a.processIdentifier
-      let needsTitle: Bool
-      switch titles {
-      case .none: needsTitle = false
-      case .duplicates: needsTitle = (counts[key(a)] ?? 0) > 1
-      case .all: needsTitle = true
-      }
-      return Instance(
-        key: WindowKey(pid: pid),
-        appName: a.localizedName ?? a.bundleIdentifier ?? "pid \(pid)",
-        bundleID: a.bundleIdentifier,
-        launchDate: a.launchDate,
-        windowTitle: needsTitle ? Self.focusedWindowTitle(pid: pid) : nil)
-    }
-  }
-
-  /// Frontmost tracked instance, or nil if the frontmost app is Jumplist or non-regular.
-  var frontmostKey: WindowKey? {
+  /// The frontmost app if it is a tracked (regular, not Jumplist) app.
+  func frontmostApp() -> AppInfo? {
     guard let app = NSWorkspace.shared.frontmostApplication,
       app.activationPolicy == .regular, app.processIdentifier != ownPID
     else { return nil }
-    return WindowKey(pid: app.processIdentifier)
-  }
-
-  private static func focusedWindowTitle(pid: Int32) -> String? {
-    let app = AXUIElementCreateApplication(pid)
-    AXUIElementSetMessagingTimeout(app, 0.25)
-    var win: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &win) == .success,
-      let win, CFGetTypeID(win) == AXUIElementGetTypeID()
-    else { return nil }
-    let window = win as! AXUIElement
-    AXUIElementSetMessagingTimeout(window, 0.25)
-    var title: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &title) == .success
-    else { return nil }
-    return title as? String
+    return AppInfo(app)
   }
 }

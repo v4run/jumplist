@@ -28,7 +28,7 @@ private struct EventBox: @unchecked Sendable {
 
 @MainActor
 final class Controller {
-  let workspace: WorkspaceMonitor
+  let tracker: WindowTracker
   let configFile: ConfigFile
   var store: GroupStore
   var history = History()
@@ -46,16 +46,15 @@ final class Controller {
   var onHotkeysAvailabilityChange: (() -> Void)?
   private let log = Logger(subsystem: "local.jumplist.Jumplist", category: "controller")
 
-  init(workspace: WorkspaceMonitor, configFile: ConfigFile) {
-    self.workspace = workspace
+  init(tracker: WindowTracker, configFile: ConfigFile) {
+    self.tracker = tracker
     self.configFile = configFile
     self.store = GroupStore(groupNames: configFile.config.groups)
     apply(config: configFile.config)
 
-    workspace.onChange = { [weak self] in self?.workspaceChanged() }
-    workspace.onActivate = { [weak self] pid in self?.activated(WindowKey(pid: pid)) }
-    workspace.start()
-    if let key = workspace.frontmostKey { activated(key) }
+    tracker.onChange = { [weak self] in self?.windowsChanged() }
+    tracker.onFocus = { [weak self] key in self?.focused(key) }
+    tracker.start()
 
     let tap = EventTap(
       handler: Self.makeTapHandler(
@@ -108,31 +107,30 @@ final class Controller {
     refreshOverlay()
   }
 
-  /// Columns for the overlay: fetches window titles (AX) for apps with several instances.
+  /// Columns for the overlay and hotkeys, from the tracker's cached snapshot (no AX).
   func columns() -> [Column] {
-    store.columns(for: workspace.instances(titles: .duplicates))
+    store.columns(for: tracker.instances)
   }
 
-  /// Columns for global hotkeys: PIDs and ordering only, no AX round-trips.
-  private func hotkeyColumns() -> [Column] {
-    store.columns(for: workspace.instances(titles: .none))
-  }
+  // MARK: Tracker hooks
 
-  // MARK: Workspace hooks
-
-  func activated(_ key: WindowKey) {
+  func focused(_ key: WindowKey) {
+    let appChanged = history.current?.pid != key.pid
     history.recordActivation(key, group: store.group(of: key) ?? otherGroupName)
     // Keyboard-trap guard: any app activation (click, Dock, ⌘⇥ handled elsewhere) closes it.
-    if overlay != nil { hideOverlay() }
+    if appChanged, overlay != nil { hideOverlay() }
   }
 
-  func workspaceChanged() {
-    let running = workspace.runningKeys
-    store.prune(keeping: running)
+  func windowsChanged() {
+    let keys = tracker.instances.map(\.key)
+    store.prune(keeping: keys)
+    var present = Set(keys)
+    // The focused window may be recorded before the snapshot that adds it arrives.
+    if let f = tracker.focusedKey { present.insert(f) }
     var known = Set(history.lastUsedInGroup.values)
     if let c = history.current { known.insert(c) }
     if let p = history.previous { known.insert(p) }
-    for key in known where !running.contains(key) { history.forget(key) }
+    for key in known where !present.contains(key) { history.forget(key) }
     refreshOverlay()
   }
 
@@ -221,14 +219,14 @@ final class Controller {
       return
     case .nextInGroup, .prevInGroup:
       target = targetInGroup(
-        frontmost: workspace.frontmostKey, columns: hotkeyColumns(),
+        frontmost: tracker.focusedKey, columns: columns(),
         action == .nextInGroup ? .next : .prev)
     case .nextGroup, .prevGroup:
       target = targetGroup(
-        frontmost: workspace.frontmostKey, columns: hotkeyColumns(), history: history,
+        frontmost: tracker.focusedKey, columns: columns(), history: history,
         action == .nextGroup ? .next : .prev)
     case .last:
-      target = toggleTarget(history: history, columns: hotkeyColumns())
+      target = toggleTarget(history: history, columns: columns())
     }
     if let target { Focus.activate(pid: target.pid) }
   }
@@ -238,7 +236,7 @@ final class Controller {
   private func openOverlay(since start: ContinuousClock.Instant) {
     guard overlay == nil else { return }  // already open: ignore the hotkey
     let state = OverlayState(
-      columns: columns(), groupNames: store.groupNames, selecting: workspace.frontmostKey)
+      columns: columns(), groupNames: store.groupNames, selecting: tracker.focusedKey)
     overlay = state
     tapState.withLock { $0.overlayVisible = true }
     panel.show(state, groupNames: store.groupNames)
@@ -295,30 +293,30 @@ final class Controller {
   }
 
   private func apply(_ effect: OverlayEffect) {
-    let running = workspace.runningKeys
+    let present = Set(tracker.instances.map(\.key))
     switch effect {
     case .close:
       hideOverlay()
       return
     case .switchTo(let key):
       hideOverlay()
-      if running.contains(key) { Focus.activate(pid: key.pid) }
+      if present.contains(key) { Focus.activate(pid: key.pid) }
       return
     case .tag(let key, let group, let alias):
-      if running.contains(key), store.tag(key, into: group, alias: alias) {
+      if present.contains(key), store.tag(key, into: group, alias: alias) {
         configFile.appendGroup(names: store.groupNames)
       }
     case .untag(let key):
-      if running.contains(key) { store.untag(key) }
+      if present.contains(key) { store.untag(key) }
     case .moveGroup(let key, let delta):
-      if running.contains(key) { store.moveToAdjacentGroup(key, delta: delta) }
+      if present.contains(key) { store.moveToAdjacentGroup(key, delta: delta) }
     case .reorder(let key, let delta):
-      if running.contains(key) { store.reorder(key, delta: delta) }
+      if present.contains(key) { store.reorder(key, delta: delta) }
     }
     refreshOverlay()
   }
 
-  /// Rebuilds the overlay's columns after a store or workspace change (no-op when hidden).
+  /// Rebuilds the overlay's columns after a store or window change (no-op when hidden).
   private func refreshOverlay() {
     guard var state = overlay else { return }
     state.refresh(columns: columns(), groupNames: store.groupNames)
