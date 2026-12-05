@@ -82,6 +82,10 @@ Same chords as v1, now acting on windows:
 
 Unchanged layout (columns, mockup A), modes and keys, plus: **columns scroll vertically** when they're taller than ~80% of the screen, keeping the cursor row in view (`j`/`k`, `gg`/`G`, `{count}` motions all scroll). Rows are long-truncated single lines (app · subtitle) to fit more. *(Designer's call: per-window "other" can hold 40+ items.)* The overlay opens with the cursor on the **focused window**. The filter matches app name, window title, alias and group name. Items with the same title across apps show the app name, so `Chrome · Inbox` and `Mail · Inbox` stay distinguishable.
 
+#### Overlay (UX pass, 2026-12-05)
+
+Later changes to the overlay (persistent hidden groups with stable column numbers, `go`, ⌥⇥ stepping while open, group rename/reorder/delete/undo, help sheet, switch HUD, state glyphs and focus mark) are recorded in `docs/superpowers/plans/2026-12-05-jumplist-ux.md`, section "Decisions (user, 2026-12-05)". Where they differ from the paragraph above, the plan and `jumplist/README.md` win.
+
 ### Window tracking (system layer)
 
 - **Discovery:** on launch and when an app launches, enumerate its windows: AX windows on the current Space plus, for other Spaces, SkyLight's window list for that PID resolved to AX elements via the remote-token technique. Map each to its CGWindowID.

@@ -79,9 +79,11 @@ User picked 1.
 - An instance belongs to **at most one group** (confirmed by user). So "current group" is always the frontmost instance's group, `H`/`L` *move*, and `x` returns it to "other".
 - Within a group, order is the order instances were tagged, adjustable by the user.
 - "other": untagged running instances, ordered by **launch time** (oldest first) — stable, never recency.
-- Empty groups (no running members) are **hidden** in the overlay but kept in config. *(Superseded 2026-12-05 by the user: a group is deleted, from the list and from config, as soon as it holds no window.)*
+- Empty groups (no running members) are **hidden** in the overlay but kept in config. *(Final behaviour, 2026-12-05, see `plans/2026-12-05-jumplist-ux.md` Decisions: an empty group's column is hidden, but the group and its name stay in config and in the `t` list. A group is deleted only explicitly: `D` in the overlay, ⌃D in the `t` list, or editing the config. An intermediate "delete when empty" change was reverted.)*
 
 ### Config file
+
+> **Superseded note (2026-12-05).** Group names and their order persist in `groups` even when a group is empty (its column is hidden), and deletion is explicit (`D`, ⌃D in `t`, or editing the file). A named group's column number is its 1-based position in `groups`. See `docs/superpowers/plans/2026-12-05-jumplist-ux.md`, Decisions.
 
 `~/.config/jumplist/config.toml` (plain, hand-editable; reloaded on change):
 
@@ -138,7 +140,7 @@ Filter mode (`/`): fuzzy match over app name, alias/subtitle, and group name —
 
 Tag mode (`t`): small prompt listing existing groups with fuzzy completion; typing a new name creates the group (appended at the end). Optional second field for alias. `Enter` confirms, `Esc` cancels. Changes are written to the config file immediately.
 
-Group management beyond this (rename/delete/reorder groups) happens by editing the config file in v1.
+Group management beyond this (rename/delete/reorder groups) happens by editing the config file in v1. *(Superseded 2026-12-05: the overlay now has `R` rename, `<`/`>` reorder, `D` delete and `u` undo, and each change rewrites the `groups` line.)*
 
 ### Switching mechanics
 
