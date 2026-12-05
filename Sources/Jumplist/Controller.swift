@@ -54,6 +54,7 @@ final class Controller {
 
     tracker.onChange = { [weak self] in self?.windowsChanged() }
     tracker.onFocus = { [weak self] key in self?.focused(key) }
+    tracker.onActivate = { [weak self] _ in self?.appActivated() }
     tracker.start()
 
     let tap = EventTap(
@@ -115,10 +116,13 @@ final class Controller {
   // MARK: Tracker hooks
 
   func focused(_ key: WindowKey) {
-    let appChanged = history.current?.pid != key.pid
     history.recordActivation(key, group: store.group(of: key) ?? otherGroupName)
-    // Keyboard-trap guard: any app activation (click, Dock, ⌘⇥ handled elsewhere) closes it.
-    if appChanged, overlay != nil { hideOverlay() }
+  }
+
+  /// Keyboard-trap guard: any app activation (click, Dock, ⌘⇥ handled elsewhere) closes the
+  /// overlay, synchronously from the NSWorkspace notification.
+  func appActivated() {
+    if overlay != nil { hideOverlay() }
   }
 
   func windowsChanged() {

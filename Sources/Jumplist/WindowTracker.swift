@@ -25,8 +25,10 @@ final class WindowTracker {
   private(set) var focusedKey: WindowKey?
   /// Fires after the snapshot (window keys or titles) changes.
   var onChange: (() -> Void)?
-  /// Fires when the focused window changes system-wide.
+  /// Fires when the focused window changes system-wide (after an off-main AX read).
   var onFocus: ((WindowKey) -> Void)?
+  /// Fires synchronously when a tracked app is activated (NSWorkspace), before focus resolves.
+  var onActivate: ((Int32) -> Void)?
 
   private let workspace: WorkspaceMonitor
   private var apps: [Int32: AppInfo] = [:]
@@ -55,6 +57,11 @@ final class WindowTracker {
       switch event {
       case .windows:
         enumerator.request([pid])
+      case .windowCreated:
+        enumerator.request([pid], followUps: true)
+      case .attached:
+        enumerator.request([pid], followUps: true)
+        DispatchQueue.main.async { MainActor.assumeIsolated { self?.reattached(pid) } }
       case .focus(let box):
         focusQueue.async { [weak self] in
           let key = WindowKey(pid: pid, windowID: Self.windowID(of: box.element))
@@ -90,7 +97,7 @@ final class WindowTracker {
     guard apps[app.pid] == nil else { return }
     apps[app.pid] = app
     observers.add(pid: app.pid)
-    enumerator.request([app.pid])
+    enumerator.request([app.pid], followUps: true)
     log.debug("track pid \(app.pid) \(app.name, privacy: .public)")
     rebuild()
     onChange?()
@@ -111,8 +118,18 @@ final class WindowTracker {
   private func activated(_ app: AppInfo) {
     track(app)  // an app may turn regular after launch
     frontmostPID = app.pid
-    enumerator.request([app.pid])
-    let pid = app.pid
+    onActivate?(app.pid)
+    enumerator.request([app.pid], followUps: true)
+    queryFocus(app.pid)
+  }
+
+  /// The observer attached late: focus events were missed meanwhile.
+  private func reattached(_ pid: Int32) {
+    if pid == frontmostPID { queryFocus(pid) }
+  }
+
+  /// Reads `pid`'s focused window on `focusQueue` and records it on main.
+  private func queryFocus(_ pid: Int32) {
     focusQueue.async { [weak self] in
       let key = WindowKey(pid: pid, windowID: Self.focusedWindowID(pid: pid))
       DispatchQueue.main.async { MainActor.assumeIsolated { self?.focusResolved(key) } }
@@ -137,6 +154,10 @@ final class WindowTracker {
     }
     log.debug("enumerated \(results.count) app(s) in \(elapsed.milliseconds, format: .fixed(precision: 1)) ms")
     guard !changed.isEmpty else { return }
+    // Focus read before the frontmost app had a window: read it again now that one exists.
+    if let f = focusedKey, f.windowID == nil, changed.contains(f.pid), windows[f.pid]?.isEmpty == false {
+      queryFocus(f.pid)
+    }
     for pid in changed {
       log.info("pid \(pid) \(self.apps[pid]?.name ?? "?", privacy: .public): \(self.windows[pid]?.count ?? 0) window(s)")
     }
@@ -206,12 +227,14 @@ nonisolated extension WindowTracker {
   /// Switchable windows of `pid` across all Spaces (including full-screen and minimized).
   /// Blocking (WindowServer + AX IPC): never call on the main thread.
   static func enumerate(pid: Int32) -> [TrackedWindow] {
-    enumerate(pid: pid, in: windowServerSnapshot())
+    guard let snapshot = windowServerSnapshot() else { return [] }
+    return enumerate(pid: pid, in: snapshot)
   }
 
   /// `enumerate(pid:)` for several apps, sharing one WindowServer snapshot.
-  static func enumerate(pids: some Collection<Int32>) -> [Int32: [TrackedWindow]] {
-    let snapshot = windowServerSnapshot()
+  /// nil when the WindowServer snapshot failed: "no result", not "no windows".
+  static func enumerate(pids: some Collection<Int32>) -> [Int32: [TrackedWindow]]? {
+    guard let snapshot = windowServerSnapshot() else { return nil }
     var out: [Int32: [TrackedWindow]] = [:]
     for pid in pids { out[pid] = enumerate(pid: pid, in: snapshot) }
     return out
@@ -269,16 +292,17 @@ nonisolated extension WindowTracker {
 
   /// Windows on every Space, in WindowServer order, with bounds and layer, grouped by owner PID.
   /// Reads only kCGWindowNumber/OwnerPID/Bounds/Layer (no kCGWindowName: no Screen Recording).
-  static func windowServerSnapshot() -> WindowServerSnapshot {
+  /// nil when the window list or its descriptions could not be read.
+  static func windowServerSnapshot() -> WindowServerSnapshot? {
     let ids = allSpaceWindowIDs()
-    guard !ids.isEmpty else { return WindowServerSnapshot(byPID: [:]) }
+    guard !ids.isEmpty else { return nil }
     var pointers = ids.map { UnsafeRawPointer(bitPattern: UInt($0)) }
     let array = pointers.withUnsafeMutableBufferPointer {
       CFArrayCreate(nil, $0.baseAddress, $0.count, nil)
     }
     guard let array,
       let descriptions = CGWindowListCreateDescriptionFromArray(array) as? [[CFString: Any]]
-    else { return WindowServerSnapshot(byPID: [:]) }
+    else { return nil }
     var seen = Set<UInt32>()
     var out: [Int32: [CGWindow]] = [:]
     for d in descriptions {
