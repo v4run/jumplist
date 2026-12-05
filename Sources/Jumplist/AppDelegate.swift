@@ -20,10 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     configFile.startWatching()
 
-    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    item.button?.image = NSImage(
-      systemSymbolName: "rectangle.split.3x1", accessibilityDescription: "Jumplist")
-    statusItem = item
+    statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 
     let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
     trusted = AXIsProcessTrustedWithOptions(opts)
@@ -54,7 +51,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     rebuildMenu()
   }
 
+  /// Normal icon, or a warning variant while Accessibility is missing or hotkeys are unavailable.
+  private func updateIcon() {
+    let degraded = !trusted || controller?.hotkeysAvailable == false
+    let image =
+      degraded
+      ? (NSImage(systemSymbolName: "rectangle.split.3x1.slash", accessibilityDescription: "Jumplist: hotkeys unavailable")
+        ?? NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Jumplist: hotkeys unavailable"))
+      : NSImage(systemSymbolName: "rectangle.split.3x1", accessibilityDescription: "Jumplist")
+    statusItem?.button?.image = image
+  }
+
   private func rebuildMenu() {
+    updateIcon()
     let menu = NSMenu()
     if trusted {
       let i = NSMenuItem(title: "Accessibility: Granted", action: nil, keyEquivalent: "")

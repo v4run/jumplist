@@ -3,8 +3,10 @@ import AppKit
 import JumplistCore
 import SwiftUI
 
-/// Debug-only: `JUMPLIST_SNAPSHOT=/path/out.png` renders the overlay with fake columns into
-/// `out.png`, `out-filter.png` and `out-tag.png`, exercises panel sizing, then exits.
+/// Debug-only: `JUMPLIST_SNAPSHOT=/path/out.png` renders the overlay with fake windows into
+/// `out.png` (numbers skip a hidden empty group; one row per flag; focus mark), `out-filter.png`,
+/// `out-tag.png` (selected prefill), `out-rename.png`, `out-help.png`, `out-empty.png` (no named
+/// groups: first-run hint) and `out-wide.png` (8 groups: horizontal scroll), then exits.
 @MainActor
 enum Snapshot {
   static func runIfRequested() {
@@ -13,32 +15,59 @@ enum Snapshot {
     let pids = NSWorkspace.shared.runningApplications
       .filter { $0.activationPolicy == .regular }.map(\.processIdentifier)
     func pid(_ i: Int) -> Int32 { pids.indices.contains(i) ? pids[i] : Int32(90000 + i) }
-    func key(_ i: Int, _ window: UInt32) -> WindowKey { WindowKey(pid: pid(i), windowID: window) }
-    let chrome = 0
-    // 40-item "other": one app's windows cycling over a few real PIDs for icons.
-    let apps = ["Slack", "Finder", "Notes", "Preview", "Terminal", "Mail", "Calendar", "Maps"]
-    let otherItems = (0..<40).map { n in
-      Item(
-        key: key(1 + n % 6, UInt32(2000 + n)), title: apps[n % apps.count],
-        subtitle: "Window \(n + 1) with a deliberately long title that must truncate at the tail")
+    func key(_ i: Int, _ window: UInt32?) -> WindowKey { WindowKey(pid: pid(i), windowID: window) }
+    func instance(
+      _ i: Int, _ window: UInt32?, _ app: String, _ title: String? = nil, minimized: Bool = false,
+      hidden: Bool = false, resolved: Bool = true
+    ) -> Instance {
+      Instance(
+        key: key(i, window), appName: app, launchDate: Date(timeIntervalSince1970: Double(i)),
+        windowTitle: title, isMinimized: minimized, isAppHidden: hidden, isResolved: resolved)
     }
-    let columns = [
-      Column(name: "api", isOther: false, items: [
-        Item(key: key(chrome, 101), title: "Google Chrome", subtitle: "New Tab #1", alias: "a"),
-        Item(key: key(chrome, 102), title: "Google Chrome", subtitle: "New Tab #2"),
-        Item(key: key(1, 103), title: "Ghostty", subtitle: "~/src/api"),
-      ]),
-      Column(name: "web", isOther: false, items: [
-        Item(key: key(chrome, 104), title: "Google Chrome", subtitle: "staging", alias: "staging"),
-      ]),
-      Column(name: "other", isOther: true, items: otherItems),
-    ]
-    let groups = ["api", "web"]
-    let normal = OverlayState(columns: columns, groupNames: groups, selecting: otherItems[35].key)
+    let apps = ["Slack", "Finder", "Notes", "Preview", "Terminal", "Mail", "Calendar", "Maps"]
+    let otherInstances = (0..<40).map { n in
+      instance(
+        1 + n % 6, UInt32(2000 + n), apps[n % apps.count],
+        "Window \(n + 1) with a deliberately long title that must truncate at the tail")
+    }
+    let instances =
+      [
+        instance(0, 101, "Google Chrome", "New Tab"),
+        instance(0, 102, "Google Chrome", "Docs", minimized: true),
+        instance(1, 103, "Ghostty", "~/src/api"),
+        instance(2, 104, "Slack", "general", hidden: true),
+        instance(3, nil, "Xcode"),
+        instance(4, 105, "Zoom", "Meeting", resolved: false),
+      ] + otherInstances
+    var store = GroupStore(groupNames: ["api", "web", "comms"])  // `web` is empty: hidden
+    store.tag(key(0, 101), into: "api", alias: "a")
+    store.tag(key(0, 102), into: "api", alias: nil)
+    store.tag(key(1, 103), into: "api", alias: nil)
+    store.tag(key(2, 104), into: "comms", alias: "chat")
+    store.tag(key(3, nil), into: "comms", alias: nil)
+    store.tag(key(4, 105), into: "comms", alias: nil)
+    let columns = store.columns(for: instances)
+    let groups = store.groupNames
+    let focused = key(1, 103)
+
+    let normal = OverlayState(columns: columns, groupNames: groups, selecting: otherInstances[35].key)
     var filter = OverlayState(columns: columns, groupNames: groups, selecting: nil)
-    for ch in "/new" { _ = filter.handle(.char(ch)) }
-    var tag = OverlayState(columns: columns, groupNames: groups, selecting: key(chrome, 101))
-    for ch in "ta" { _ = tag.handle(.char(ch)) }
+    for ch in "/term" { _ = filter.handle(.char(ch)) }
+    var tag = OverlayState(columns: columns, groupNames: groups, selecting: key(0, 101))
+    _ = tag.handle(.char("t"))
+    var rename = OverlayState(columns: columns, groupNames: groups, selecting: key(2, 104))
+    _ = rename.handle(.char("R"))
+    var help = normal
+    _ = help.handle(.char("?"))
+    let emptyColumns = GroupStore(groupNames: []).columns(for: Array(instances.prefix(8)))
+    let empty = OverlayState(columns: emptyColumns, groupNames: [], selecting: focused)
+    var wideStore = GroupStore(groupNames: (1...8).map { "group\($0)" })
+    for (n, inst) in otherInstances.prefix(24).enumerated() {
+      wideStore.tag(inst.key, into: "group\(n % 8 + 1)", alias: nil)
+    }
+    let wideColumns = wideStore.columns(for: instances)
+    let wide = OverlayState(
+      columns: wideColumns, groupNames: wideStore.groupNames, selecting: otherInstances[7].key)
 
     // ImageRenderer draws ScrollView content as empty, so render through the real panel: the
     // hosting view is laid out and scrolled on the run loop, then captured with cacheDisplay.
@@ -58,15 +87,23 @@ enum Snapshot {
         return print("snapshot: encode failed for \(url.path)")
       }
       try? data.write(to: url)
-      let screenH = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame.height
-      print("snapshot: wrote \(url.path) (\(rep.pixelsWide)x\(rep.pixelsHigh)); panel \(panel.frame.size), 80% of screen = \(screenH * 0.8)")
+      let visible = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+      print(
+        "snapshot: wrote \(url.path) (\(rep.pixelsWide)x\(rep.pixelsHigh)); panel \(panel.frame.size), 90% width = \(visible.width * 0.9), 80% height = \(visible.height * 0.8)"
+      )
     }
-    panel.show(normal, groupNames: groups)
-    capture(base)
-    panel.update(filter, groupNames: groups)
-    capture(URL(fileURLWithPath: stem + "-filter.png"))
-    panel.update(tag, groupNames: groups)
-    capture(URL(fileURLWithPath: stem + "-tag.png"))
+    func shot(_ state: OverlayState, _ groups: [String], _ suffix: String) {
+      panel.hide()
+      panel.show(state, groupNames: groups, focusedKey: focused)
+      capture(URL(fileURLWithPath: suffix.isEmpty ? base.path : stem + "-" + suffix + ".png"))
+    }
+    shot(normal, groups, "")
+    shot(filter, groups, "filter")
+    shot(tag, groups, "tag")
+    shot(rename, groups, "rename")
+    shot(help, groups, "help")
+    shot(empty, [], "empty")
+    shot(wide, wideStore.groupNames, "wide")
     panel.hide()
     exit(0)
   }

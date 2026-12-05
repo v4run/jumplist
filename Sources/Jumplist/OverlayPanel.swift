@@ -41,9 +41,21 @@ final class OverlayPanel {
     hosting.layoutSubtreeIfNeeded()
   }
 
-  func show(_ state: OverlayState, groupNames: [String]) {
-    let mouse = NSEvent.mouseLocation
-    screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+  /// Shows the overlay on the screen holding the center of `focusedFrame` (AppKit coordinates),
+  /// or the mouse's screen when the frame is unknown or off every screen.
+  func show(
+    _ state: OverlayState, groupNames: [String], focusedKey: WindowKey? = nil,
+    focusedFrame: CGRect? = nil
+  ) {
+    if let f = focusedFrame,
+      let s = NSScreen.screens.first(where: { NSPointInRect(NSPoint(x: f.midX, y: f.midY), $0.frame) })
+    {
+      screen = s
+    } else {
+      let mouse = NSEvent.mouseLocation
+      screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+    }
+    model.focusedKey = focusedKey
     render(state, groupNames: groupNames)
     panel.orderFrontRegardless()
   }
@@ -64,7 +76,17 @@ final class OverlayPanel {
     let cap = (visible.height * 0.8).rounded(.down)
     var reserve: CGFloat = 130
     if case .tag = state.mode { reserve += 150 }
+    let columns = state.visibleColumns
+    if !columns.isEmpty, !columns.contains(where: { !$0.isOther }) { reserve += 40 }  // first-run hint
     model.maxListHeight = max(cap - reserve, 3 * OverlayMetrics.rowHeight)
+    // Columns share 90% of the screen width (each 180...280 pt); past that they scroll sideways.
+    let n = CGFloat(max(columns.count, 1))
+    let maxContent = (visible.width * 0.9).rounded(.down) - 2 * OverlayMetrics.panelPadding
+    let spacing = OverlayMetrics.columnSpacing * (n - 1)
+    let width = min(max(((maxContent - spacing) / n).rounded(.down), OverlayMetrics.minColumnWidth),
+                    OverlayMetrics.maxColumnWidth)
+    model.columnWidth = width
+    model.scrollWidth = n * width + spacing > maxContent ? maxContent : nil
     model.state = state
     model.groupNames = groupNames
     AppIcons.prune(keeping: Set(state.visibleColumns.flatMap { $0.items.map(\.key.pid) }))

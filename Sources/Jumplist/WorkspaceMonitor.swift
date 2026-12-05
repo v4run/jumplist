@@ -6,12 +6,14 @@ struct AppInfo: Sendable {
   var name: String
   var bundleID: String?
   var launchDate: Date?
+  var isHidden: Bool
 
   init(_ app: NSRunningApplication) {
     pid = app.processIdentifier
     name = app.localizedName ?? app.bundleIdentifier ?? "pid \(app.processIdentifier)"
     bundleID = app.bundleIdentifier
     launchDate = app.launchDate
+    isHidden = app.isHidden
   }
 }
 
@@ -24,6 +26,8 @@ final class WorkspaceMonitor {
   /// A tracked app became frontmost.
   var onActivate: ((AppInfo) -> Void)?
   var onSpaceChange: (() -> Void)?
+  /// A tracked app was hidden (true) or unhidden (false).
+  var onHiddenChange: ((Int32, Bool) -> Void)?
 
   private let ownPID = ProcessInfo.processInfo.processIdentifier
   private var observers: [NSObjectProtocol] = []
@@ -44,6 +48,8 @@ final class WorkspaceMonitor {
         self.onTerminate?(pid)
       }
     })
+    observe(center, NSWorkspace.didHideApplicationNotification) { $0.onHiddenChange?($1.pid, true) }
+    observe(center, NSWorkspace.didUnhideApplicationNotification) { $0.onHiddenChange?($1.pid, false) }
     observers.append(center.addObserver(
       forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
     ) { [weak self] _ in

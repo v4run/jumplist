@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 public let otherGroupName = "other"
@@ -8,15 +9,45 @@ public struct Instance: Equatable, Sendable {
     public var bundleID: String?
     public var launchDate: Date?
     public var windowTitle: String?
+    public var isMinimized: Bool
+    /// The owning app is hidden (⌘H).
+    public var isAppHidden: Bool
+    /// False when the window has no AX element (it can be raised only by activating its app).
+    public var isResolved: Bool
+    /// Window frame in AppKit global coordinates (bottom-left origin), if known.
+    public var frame: CGRect?
 
     public var pid: Int32 { key.pid }
 
-    public init(key: WindowKey, appName: String, bundleID: String? = nil, launchDate: Date? = nil, windowTitle: String? = nil) {
+    public init(key: WindowKey, appName: String, bundleID: String? = nil, launchDate: Date? = nil, windowTitle: String? = nil,
+                isMinimized: Bool = false, isAppHidden: Bool = false, isResolved: Bool = true, frame: CGRect? = nil) {
         self.key = key
         self.appName = appName
         self.bundleID = bundleID
         self.launchDate = launchDate
         self.windowTitle = windowTitle
+        self.isMinimized = isMinimized
+        self.isAppHidden = isAppHidden
+        self.isResolved = isResolved
+        self.frame = frame
+    }
+}
+
+/// Window states shown as glyphs on a row.
+public struct ItemFlags: OptionSet, Equatable, Hashable, Sendable {
+    public let rawValue: UInt8
+    public init(rawValue: UInt8) { self.rawValue = rawValue }
+    public static let minimized = ItemFlags(rawValue: 1 << 0)
+    public static let hidden = ItemFlags(rawValue: 1 << 1)
+    public static let windowless = ItemFlags(rawValue: 1 << 2)
+    public static let unresolved = ItemFlags(rawValue: 1 << 3)
+
+    public init(_ i: Instance) {
+        var f: ItemFlags = []
+        if i.isMinimized { f.insert(.minimized) }
+        if i.isAppHidden { f.insert(.hidden) }
+        if i.key.windowID == nil { f.insert(.windowless) } else if !i.isResolved { f.insert(.unresolved) }
+        self = f
     }
 }
 
@@ -25,14 +56,16 @@ public struct Item: Equatable, Sendable {
     public var title: String
     public var subtitle: String?
     public var alias: String?
+    public var flags: ItemFlags
 
     public var pid: Int32 { key.pid }
 
-    public init(key: WindowKey, title: String, subtitle: String? = nil, alias: String? = nil) {
+    public init(key: WindowKey, title: String, subtitle: String? = nil, alias: String? = nil, flags: ItemFlags = []) {
         self.key = key
         self.title = title
         self.subtitle = subtitle
         self.alias = alias
+        self.flags = flags
     }
 }
 
@@ -268,7 +301,7 @@ public struct GroupStore: Equatable, Sendable {
                     subtitle = "#\(n)"
                 }
             }
-            return Item(key: i.key, title: i.appName, subtitle: subtitle, alias: alias)
+            return Item(key: i.key, title: i.appName, subtitle: subtitle, alias: alias, flags: ItemFlags(i))
         }
 
         var cols: [Column] = []

@@ -11,6 +11,12 @@ final class OverlayModel {
   var groupNames: [String]
   /// Tallest a column's row list may be before it scrolls.
   var maxListHeight: CGFloat
+  /// The focused window's key: its row gets a focus bar.
+  var focusedKey: WindowKey?
+  /// Width of one column (`clamp(available / columns, 180, 280)`).
+  var columnWidth: CGFloat = OverlayMetrics.maxColumnWidth
+  /// When set, the columns scroll horizontally inside this width.
+  var scrollWidth: CGFloat?
 
   init(state: OverlayState, groupNames: [String], maxListHeight: CGFloat = 520) {
     self.state = state
@@ -39,13 +45,20 @@ enum AppIcons {
 }
 
 enum OverlayMetrics {
-  static let columnWidth: CGFloat = 280
+  static let minColumnWidth: CGFloat = 180
+  static let maxColumnWidth: CGFloat = 280
+  static let columnSpacing: CGFloat = 8
+  static let panelPadding: CGFloat = 12
   static let rowHeight: CGFloat = 32
   static let rowSpacing: CGFloat = 2
   static let iconSize: CGFloat = 22
 }
 
-private let accent = Color(nsColor: .controlAccentColor)
+/// Mockup A's fixed selection blue (independent of the system accent colour).
+private let accent = Color(red: 0x2F / 255, green: 0x5F / 255, blue: 0xB3 / 255)
+/// Lighter blue for marks drawn on the dark background (focus bar, current header).
+private let accentLight = Color(red: 0x6E / 255, green: 0x9B / 255, blue: 0xEA / 255)
+private let muted = Color.white.opacity(0.45)
 
 /// Mockup A: one column per visible group, a mode line at the bottom.
 struct OverlayView: View {
@@ -55,23 +68,43 @@ struct OverlayView: View {
     let state = model.state
     let columns = state.visibleColumns
     VStack(alignment: .leading, spacing: 10) {
-      if columns.isEmpty {
-        Text(emptyText(state.mode))
-          .font(.system(size: 13))
-          .foregroundStyle(.secondary)
-          .frame(width: OverlayMetrics.columnWidth, height: OverlayMetrics.rowHeight)
+      if case .help = state.mode {
+        HelpSheet()
       } else {
-        HStack(alignment: .top, spacing: 8) {
-          ForEach(Array(columns.enumerated()), id: \.offset) { index, column in
-            ColumnView(
-              number: index + 1, column: column, isCurrent: index == state.col,
-              selectedRow: index == state.col ? state.row : nil, maxListHeight: model.maxListHeight)
+        if showFirstRunHint(columns, state.mode) {
+          HStack(spacing: 6) {
+            Image(systemName: "lightbulb").foregroundStyle(accentLight)
+            Text("Press ") + Text("t").fontWeight(.bold).foregroundColor(.white)
+              + Text(" to tag this window into a group")
           }
+          .font(.system(size: 12))
+          .foregroundStyle(Color.white.opacity(0.75))
+          .padding(.horizontal, 10)
+          .padding(.vertical, 6)
+          .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(accent.opacity(0.25)))
+        }
+        if columns.isEmpty {
+          Text(emptyText(state.mode))
+            .font(.system(size: 13))
+            .foregroundStyle(.secondary)
+            .frame(width: model.columnWidth, height: OverlayMetrics.rowHeight)
+        } else if let width = model.scrollWidth {
+          ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+              columnStack(columns, state)
+            }
+            .frame(width: width)
+            .fixedSize(horizontal: false, vertical: true)
+            .onAppear { proxy.scrollTo(state.col, anchor: nil) }
+            .onChange(of: state.col) { _, c in proxy.scrollTo(c, anchor: nil) }
+          }
+        } else {
+          columnStack(columns, state)
         }
       }
       ModeLine(state: state, groupNames: model.groupNames)
     }
-    .padding(12)
+    .padding(OverlayMetrics.panelPadding)
     .background(
       RoundedRectangle(cornerRadius: 14, style: .continuous)
         .fill(Color(white: 0.11).opacity(0.97))
@@ -84,6 +117,25 @@ struct OverlayView: View {
     .fixedSize()
   }
 
+  private func columnStack(_ columns: [Column], _ state: OverlayState) -> some View {
+    HStack(alignment: .top, spacing: OverlayMetrics.columnSpacing) {
+      ForEach(Array(columns.enumerated()), id: \.offset) { index, column in
+        ColumnView(
+          column: column, isCurrent: index == state.col,
+          selectedRow: index == state.col ? state.row : nil, focusedKey: model.focusedKey,
+          width: model.columnWidth, maxListHeight: model.maxListHeight
+        )
+        .id(index)
+      }
+    }
+  }
+
+  /// First run: nothing is grouped yet (a filter can hide groups, so not while filtering).
+  private func showFirstRunHint(_ columns: [Column], _ mode: OverlayMode) -> Bool {
+    if case .filter = mode { return false }
+    return !columns.isEmpty && !columns.contains { !$0.isOther }
+  }
+
   private func emptyText(_ mode: OverlayMode) -> String {
     if case .filter = mode { return "No matches" }
     return "No apps running"
@@ -91,10 +143,11 @@ struct OverlayView: View {
 }
 
 private struct ColumnView: View {
-  let number: Int
   let column: Column
   let isCurrent: Bool
   let selectedRow: Int?
+  let focusedKey: WindowKey?
+  let width: CGFloat
   let maxListHeight: CGFloat
 
   var body: some View {
@@ -103,17 +156,13 @@ private struct ColumnView: View {
       CGFloat(column.items.count) * (OverlayMetrics.rowHeight + OverlayMetrics.rowSpacing)
       - OverlayMetrics.rowSpacing
     VStack(alignment: .leading, spacing: 2) {
-      Text("\(number) \(column.name)".uppercased())
-        .font(.system(size: 10, weight: .semibold))
-        .tracking(0.8)
-        .foregroundStyle(isCurrent ? accent : Color.secondary)
-        .padding(.horizontal, 8)
-        .padding(.bottom, 4)
+      header
       ScrollViewReader { proxy in
         ScrollView(.vertical, showsIndicators: false) {
           VStack(alignment: .leading, spacing: OverlayMetrics.rowSpacing) {
             ForEach(column.items, id: \.key) { item in
-              RowView(item: item, isSelected: item.key == selectedKey).id(item.key)
+              RowView(item: item, isSelected: item.key == selectedKey, isFocused: item.key == focusedKey)
+                .id(item.key)
             }
           }
         }
@@ -124,14 +173,36 @@ private struct ColumnView: View {
       }
     }
     .padding(6)
-    .frame(width: OverlayMetrics.columnWidth, alignment: .topLeading)
+    .frame(width: width, alignment: .topLeading)
     .background(
       RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.04))
     )
     .overlay(
       RoundedRectangle(cornerRadius: 10, style: .continuous)
-        .strokeBorder(isCurrent ? accent : Color.clear, lineWidth: 1.5)
+        .strokeBorder(isCurrent ? accentLight.opacity(0.8) : Color.clear, lineWidth: 1.5)
     )
+  }
+
+  /// `3  WEB ··· · 4`: muted number, name, count on the right; `other` muted with no number.
+  private var header: some View {
+    HStack(spacing: 6) {
+      if let n = column.number {
+        Text("\(n)")
+          .font(.system(size: 10, weight: .semibold, design: .monospaced))
+          .foregroundStyle(muted)
+      }
+      Text(column.name.uppercased())
+        .font(.system(size: 10, weight: .semibold))
+        .tracking(0.8)
+        .foregroundStyle(column.isOther ? muted : (isCurrent ? accentLight : Color.white.opacity(0.85)))
+        .lineLimit(1)
+      Spacer(minLength: 4)
+      Text("· \(column.items.count)")
+        .font(.system(size: 10, weight: .medium, design: .monospaced))
+        .foregroundStyle(muted)
+    }
+    .padding(.horizontal, 8)
+    .padding(.bottom, 4)
   }
 
   /// Minimal scroll (no animation) that keeps the selected row visible.
@@ -144,6 +215,7 @@ private struct ColumnView: View {
 private struct RowView: View {
   let item: Item
   let isSelected: Bool
+  let isFocused: Bool
 
   var body: some View {
     HStack(spacing: 8) {
@@ -155,14 +227,37 @@ private struct RowView: View {
         .font(.system(size: 13))
         .lineLimit(1)
         .truncationMode(.tail)
+        .layoutPriority(-1)
+      ForEach(glyphs, id: \.self) { name in
+        Image(systemName: name)
+          .font(.system(size: 10, weight: .medium))
+          .foregroundStyle(Color.white.opacity(0.85))
+      }
       Spacer(minLength: 0)
     }
+    .opacity(item.flags.isEmpty ? 1 : 0.6)
     .padding(.horizontal, 8)
     .frame(height: OverlayMetrics.rowHeight)
     .background(
       RoundedRectangle(cornerRadius: 7, style: .continuous)
         .fill(isSelected ? accent : Color.clear)
     )
+    .overlay(alignment: .leading) {
+      if isFocused {
+        RoundedRectangle(cornerRadius: 1.5)
+          .fill(isSelected ? Color.white : accentLight)
+          .frame(width: 3, height: OverlayMetrics.rowHeight - 10)
+      }
+    }
+  }
+
+  private var glyphs: [String] {
+    var out: [String] = []
+    if item.flags.contains(.minimized) { out.append("minus.circle") }
+    if item.flags.contains(.hidden) { out.append("eye.slash") }
+    if item.flags.contains(.windowless) { out.append("macwindow.badge.plus") }
+    if item.flags.contains(.unresolved) { out.append("questionmark.circle") }
+    return out
   }
 
   /// `App · subtitle`, the subtitle in secondary colour.
@@ -186,9 +281,9 @@ private struct ModeLine: View {
         modeBadge("NORMAL")
         if let n = state.pendingCount {
           Text("\(n)").font(.system(size: 11, weight: .semibold, design: .monospaced))
-            .foregroundStyle(accent)
+            .foregroundStyle(accentLight)
         }
-        hintText("h l group · j k item · / filter · t tag")
+        hintText("⏎ switch · esc close · / filter · t tag · x untag · H L move · ? help")
       }
     case .filter(let query):
       HStack(spacing: 6) {
@@ -197,20 +292,20 @@ private struct ModeLine: View {
           .font(.system(size: 12, design: .monospaced))
           .foregroundStyle(Color.white)
         Spacer(minLength: 12)
-        hintText("⏎ switch · esc back")
+        hintText("↑ ↓ ⇥ item · ← → group · ⏎ switch · esc back")
       }
     case .tag(let prompt):
       TagLine(state: state, prompt: prompt, groupNames: groupNames)
     case .help:
-      hintText("help — press ? or esc")
-    case .rename(let prompt):
       HStack(spacing: 6) {
+        modeBadge("HELP")
+        hintText("? or esc close help")
+      }
+    case .rename(let prompt):
+      HStack(spacing: 8) {
         modeBadge("RENAME")
-        Text(prompt.group).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
-        Text("→ " + prompt.input + "▏")
-          .font(.system(size: 12, design: .monospaced))
-          .foregroundStyle(Color.white)
-          .background(prompt.selected ? accent.opacity(0.35) : Color.clear)
+        Text(prompt.group).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.white)
+        promptField("group", prompt.input, active: true, selected: prompt.selected)
         Spacer(minLength: 12)
         hintText("⏎ rename · esc cancel")
       }
@@ -232,8 +327,10 @@ private struct TagLine: View {
         if let title = appTitle() {
           Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.white)
         }
-        field("group", prompt.groupInput, active: !prompt.editingAlias)
-        field("alias", prompt.aliasInput, active: prompt.editingAlias)
+        promptField(
+          "group", prompt.groupInput, active: !prompt.editingAlias,
+          selected: prompt.groupSelected && !prompt.editingAlias)
+        promptField("alias", prompt.aliasInput, active: prompt.editingAlias, selected: false)
       }
       if options.isEmpty {
         hintText(groupNames.isEmpty ? "type a new group name" : "no matching group")
@@ -252,7 +349,7 @@ private struct TagLine: View {
           }
         }
       }
-      hintText("⇥ group/alias · ↑ ↓ choose · ⏎ apply · esc cancel")
+      hintText("⇥ group/alias · ↑ ↓ choose · ⌃D delete group · ⏎ apply · ⇧⏎ as typed · esc cancel")
     }
   }
 
@@ -267,25 +364,114 @@ private struct TagLine: View {
     case .create(let name): return "create “\(name)”"
     }
   }
+}
 
-  private func field(_ name: String, _ value: String, active: Bool) -> some View {
-    HStack(spacing: 4) {
-      Text(name).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
-      Text(value + (active ? "▏" : ""))
+/// A labelled text field; `selected` draws the value with a selection background (a prefill
+/// the next keystroke replaces).
+private func promptField(_ name: String, _ value: String, active: Bool, selected: Bool) -> some View {
+  HStack(spacing: 4) {
+    Text(name).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+    HStack(spacing: 0) {
+      Text(value)
         .font(.system(size: 12, design: .monospaced))
         .foregroundStyle(Color.white)
-        .frame(minWidth: 70, alignment: .leading)
+        .padding(.horizontal, selected ? 2 : 0)
+        .background(
+          RoundedRectangle(cornerRadius: 3).fill(selected && !value.isEmpty ? accent : Color.clear))
+      if active && !selected {
+        Text("▏").font(.system(size: 12, design: .monospaced)).foregroundStyle(Color.white)
+      }
     }
-    .padding(.horizontal, 6)
-    .padding(.vertical, 3)
-    .background(
-      RoundedRectangle(cornerRadius: 5, style: .continuous)
-        .fill(Color.white.opacity(active ? 0.12 : 0.05))
-    )
-    .overlay(
-      RoundedRectangle(cornerRadius: 5, style: .continuous)
-        .strokeBorder(active ? accent : Color.clear, lineWidth: 1)
-    )
+    .frame(minWidth: 70, alignment: .leading)
+  }
+  .padding(.horizontal, 6)
+  .padding(.vertical, 3)
+  .background(
+    RoundedRectangle(cornerRadius: 5, style: .continuous)
+      .fill(Color.white.opacity(active ? 0.12 : 0.05))
+  )
+  .overlay(
+    RoundedRectangle(cornerRadius: 5, style: .continuous)
+      .strokeBorder(active ? accentLight.opacity(0.8) : Color.clear, lineWidth: 1)
+  )
+}
+
+/// Every overlay key, in two columns: Navigate + Act, Groups + Text fields.
+private struct HelpSheet: View {
+  typealias Entry = (keys: String, text: String)
+
+  static let navigate: [Entry] = [
+    ("h l  ← →", "previous / next group"),
+    ("j k  ↓ ↑", "next / previous item"),
+    ("3j  2l", "a count repeats a move"),
+    ("gg  G  {n}G", "first / last / nth item"),
+    ("0  $", "first / last group"),
+    ("g{n}  go", "group n / other"),
+    ("⇥  ⇧⇥  ⌥⇥", "next / previous item, across groups"),
+  ]
+  static let act: [Entry] = [
+    ("⏎  ⇧⏎", "switch to the window"),
+    ("esc  ⌃[  ⌃C  q", "close (esc first cancels a count)"),
+    ("/", "filter"),
+    ("?", "this help"),
+  ]
+  static let groups: [Entry] = [
+    ("t", "tag into a group (with alias)"),
+    ("x", "untag (back to other)"),
+    ("H  L", "move window to previous / next group"),
+    ("J  K", "move window down / up in its group"),
+    ("R", "rename the group"),
+    ("<  >", "move the group left / right"),
+    ("D", "delete the group"),
+    ("u", "undo"),
+  ]
+  static let text: [Entry] = [
+    ("↓ ↑  ⌃N ⌃P  ⌃J ⌃K", "next / previous match"),
+    ("← →  ⇥ ⇧⇥", "filter: group / item"),
+    ("⇥  ⇧⇥", "tag: switch group / alias field"),
+    ("⌃D", "tag: delete highlighted group"),
+    ("⌃W  ⌥⌫", "delete word"),
+    ("⌃H  ⌫", "delete character"),
+    ("⌃U", "clear the field"),
+    ("⏎", "apply (filter: switch)"),
+    ("⇧⏎", "tag: use the name as typed"),
+    ("esc", "cancel"),
+  ]
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 28) {
+      VStack(alignment: .leading, spacing: 14) {
+        section("Navigate", Self.navigate)
+        section("Act", Self.act)
+      }
+      VStack(alignment: .leading, spacing: 14) {
+        section("Groups", Self.groups)
+        section("Text fields", Self.text)
+      }
+    }
+    .padding(10)
+    .fixedSize()
+  }
+
+  private func section(_ title: String, _ entries: [Entry]) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(title.uppercased())
+        .font(.system(size: 10, weight: .semibold))
+        .tracking(0.8)
+        .foregroundStyle(accentLight)
+        .padding(.bottom, 2)
+      ForEach(Array(entries.enumerated()), id: \.offset) { _, e in
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+          Text(e.keys)
+            .font(.system(size: 12, weight: .medium, design: .monospaced))
+            .foregroundStyle(Color.white)
+            .frame(width: 150, alignment: .leading)
+          Text(e.text)
+            .font(.system(size: 12))
+            .foregroundStyle(Color.white.opacity(0.7))
+        }
+      }
+    }
   }
 }
 
@@ -296,7 +482,7 @@ private func modeBadge(_ text: String) -> some View {
     .foregroundStyle(Color.white)
     .padding(.horizontal, 6)
     .padding(.vertical, 2)
-    .background(RoundedRectangle(cornerRadius: 4).fill(accent.opacity(0.85)))
+    .background(RoundedRectangle(cornerRadius: 4).fill(accent))
 }
 
 private func hintText(_ text: String) -> some View {

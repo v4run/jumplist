@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
@@ -11,6 +12,8 @@ struct TrackedWindow: @unchecked Sendable {  // AXUIElement is an immutable CF h
   var title: String?
   var isMinimized: Bool
   var isFullScreen: Bool
+  /// WindowServer bounds in CG global coordinates (top-left origin of the primary display).
+  var cgBounds: CGRect?
 }
 
 /// Live per-window cache of every tracked app, kept current by per-app AX observers
@@ -36,6 +39,8 @@ final class WindowTracker {
   /// Every window ID the WindowServer listed per app at its last enumeration.
   private var windowServerIDs: [Int32: Set<UInt32>] = [:]
   private var frontmostPID: Int32?
+  /// PIDs of hidden (⌘H) apps, from NSWorkspace hide/unhide notifications.
+  private var hiddenPIDs = Set<Int32>()
   private var started = false
   private let observers = WindowObservers()
   private let enumerator = DebouncedEnumerator()
@@ -78,16 +83,24 @@ final class WindowTracker {
     workspace.onTerminate = { [weak self] pid in self?.untrack(pid) }
     workspace.onActivate = { [weak self] app in self?.activated(app) }
     workspace.onSpaceChange = { [weak self] in self?.resyncAll() }
+    workspace.onHiddenChange = { [weak self] pid, hidden in self?.hiddenChanged(pid, hidden) }
     workspace.start()
 
     for app in workspace.regularApps() {
       apps[app.pid] = app
+      if app.isHidden { hiddenPIDs.insert(app.pid) }
       observers.add(pid: app.pid)
     }
     rebuild()
     onChange?()
     enumerator.request(Array(apps.keys), delay: .milliseconds(0))
     if let app = workspace.frontmostApp() { activated(app) }
+  }
+
+  /// Cached frame (AppKit coordinates) of the focused window, if it is listed and has bounds.
+  var focusedFrame: CGRect? {
+    guard let f = focusedKey, f.windowID != nil else { return nil }
+    return instances.first { $0.key == f }?.frame
   }
 
   /// The cached window for `key` (its AX element is used by Focus).
@@ -117,6 +130,7 @@ final class WindowTracker {
   private func track(_ app: AppInfo) {
     guard apps[app.pid] == nil else { return }
     apps[app.pid] = app
+    if app.isHidden { hiddenPIDs.insert(app.pid) }
     observers.add(pid: app.pid)
     enumerator.request([app.pid], followUps: true)
     log.debug("track pid \(app.pid) \(app.name, privacy: .public)")
@@ -128,6 +142,7 @@ final class WindowTracker {
     guard apps.removeValue(forKey: pid) != nil else { return }
     windows[pid] = nil
     windowServerIDs[pid] = nil
+    hiddenPIDs.remove(pid)
     observers.remove(pid: pid)
     if frontmostPID == pid { frontmostPID = nil }
     if focusedKey?.pid == pid { focusedKey = nil }
@@ -158,6 +173,14 @@ final class WindowTracker {
     }
   }
 
+  private func hiddenChanged(_ pid: Int32, _ hidden: Bool) {
+    guard apps[pid] != nil else { return }
+    let changed = hidden ? hiddenPIDs.insert(pid).inserted : hiddenPIDs.remove(pid) != nil
+    guard changed else { return }
+    rebuild()
+    onChange?()
+  }
+
   private func resyncAll() {
     log.debug("space changed; re-enumerating \(self.apps.count) apps")
     enumerator.request(Array(apps.keys))
@@ -170,7 +193,10 @@ final class WindowTracker {
     for (pid, result) in results where apps[pid] != nil {
       let new = result.windows
       let old = windows[pid] ?? []
-      if old.map(\.key) != new.map(\.key) || old.map(\.title) != new.map(\.title) {
+      if old.map(\.key) != new.map(\.key) || old.map(\.title) != new.map(\.title)
+        || old.map(\.isMinimized) != new.map(\.isMinimized)
+        || old.map({ $0.element != nil }) != new.map({ $0.element != nil })
+      {
         changed.append(pid)
       }
       windows[pid] = new  // always refresh elements and minimized/full-screen state
@@ -181,7 +207,10 @@ final class WindowTracker {
         new.compactMap { w in w.element.map { (w.key.windowID ?? 0, ElementBox(element: $0)) } })
     }
     log.debug("enumerated \(results.count) app(s) in \(elapsed.milliseconds, format: .fixed(precision: 1)) ms")
-    guard !changed.isEmpty else { return }
+    guard !changed.isEmpty else {
+      rebuild()  // frames may have moved; nothing listed changed, so no onChange
+      return
+    }
     // Focus read before the frontmost app had a window: read it again now that one exists.
     if let f = focusedKey, f.windowID == nil, changed.contains(f.pid), windows[f.pid]?.isEmpty == false {
       queryFocus(f.pid)
@@ -205,15 +234,23 @@ final class WindowTracker {
   }
 
   private func rebuild() {
+    // CG global coordinates have a top-left origin on the primary display; AppKit's is bottom-left.
+    let primaryHeight = NSScreen.screens.first?.frame.height
+    func appKitFrame(_ cg: CGRect?) -> CGRect? {
+      guard let cg, let h = primaryHeight else { return nil }
+      return CGRect(x: cg.minX, y: h - cg.maxY, width: cg.width, height: cg.height)
+    }
     instances = apps.values.sorted { $0.pid < $1.pid }.flatMap { app -> [Instance] in
       let ws = windows[app.pid] ?? []
+      let hidden = hiddenPIDs.contains(app.pid)
       if ws.isEmpty {
         return [Instance(key: WindowKey(pid: app.pid), appName: app.name, bundleID: app.bundleID,
-                         launchDate: app.launchDate)]
+                         launchDate: app.launchDate, isAppHidden: hidden)]
       }
       return ws.map {
         Instance(key: $0.key, appName: app.name, bundleID: app.bundleID,
-                 launchDate: app.launchDate, windowTitle: $0.title)
+                 launchDate: app.launchDate, windowTitle: $0.title, isMinimized: $0.isMinimized,
+                 isAppHidden: hidden, isResolved: $0.element != nil, frame: appKitFrame($0.cgBounds))
       }
     }
   }
@@ -355,7 +392,8 @@ nonisolated extension WindowTracker {
       let id = cgWindows[i].id
       return TrackedWindow(
         key: WindowKey(pid: pid, windowID: id), element: elements[id], title: candidates[i].title,
-        isMinimized: candidates[i].isMinimized, isFullScreen: candidates[i].isFullScreen)
+        isMinimized: candidates[i].isMinimized, isFullScreen: candidates[i].isFullScreen,
+        cgBounds: cgWindows[i].bounds)
     }
   }
 

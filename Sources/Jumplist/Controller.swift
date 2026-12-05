@@ -6,9 +6,9 @@ import os
 /// tap callback runs on the event-tap thread.
 struct TapState: Sendable {
   var chords: [KeyChord: HotkeyAction] = [:]
-  /// True from the moment the tap sees the overlay hotkey until the overlay hides (or the tap
-  /// sees the overlay hotkey again). While set, every keyDown is swallowed and forwarded to the
-  /// overlay.
+  /// True from the moment the tap sees the overlay hotkey until the overlay hides. While set,
+  /// every keyDown is swallowed and forwarded to the overlay (the overlay chord, with or without
+  /// ⇧, steps the selection).
   var overlayVisible = false
 }
 
@@ -17,7 +17,8 @@ private enum TapDecision {
   case pass
   case swallow
   case hotkey(HotkeyAction)
-  case closeOverlay
+  /// The overlay chord (`back`: plus ⇧) while the overlay is open: steps the selection.
+  case step(back: Bool)
   case overlayKey
 }
 
@@ -69,7 +70,7 @@ final class Controller {
       handler: Self.makeTapHandler(
         state: tapState,
         perform: { [weak self] action, start in self?.perform(action, since: start) },
-        closeOverlay: { [weak self] in self?.overlayHotkeyWhileOpen() },
+        step: { [weak self] back in self?.overlayHotkeyWhileOpen(back: back) },
         overlayEvent: { [weak self] event in self?.handleOverlayEvent(event) }),
       onDisabled: { [weak self] in
         DispatchQueue.main.async { MainActor.assumeIsolated { self?.tapWasDisabled() } }
@@ -181,7 +182,7 @@ final class Controller {
   nonisolated private static func makeTapHandler(
     state: OSAllocatedUnfairLock<TapState>,
     perform: @escaping @MainActor @Sendable (HotkeyAction, ContinuousClock.Instant) -> Void,
-    closeOverlay: @escaping @MainActor @Sendable () -> Void,
+    step: @escaping @MainActor @Sendable (Bool) -> Void,
     overlayEvent: @escaping @MainActor @Sendable (CGEvent) -> Void
   ) -> @Sendable (CGEvent) -> Bool {
     return { event in
@@ -191,11 +192,14 @@ final class Controller {
       let decision: TapDecision = state.withLock { s in
         let action = s.chords[chord]
         if s.overlayVisible {
-          guard action == .overlay else { return .overlayKey }
-          // The overlay hotkey toggles it closed; held-down repeats are swallowed.
-          if isRepeat { return .swallow }
-          s.overlayVisible = false
-          return .closeOverlay
+          // The overlay chord steps forward, the chord plus ⇧ steps back (repeats keep stepping).
+          if action == .overlay { return .step(back: false) }
+          if chord.modifiers.contains(.shift) {
+            var plain = chord
+            plain.modifiers.remove(.shift)
+            if s.chords[plain] == .overlay { return .step(back: true) }
+          }
+          return .overlayKey
         }
         guard let action else { return .pass }
         if isRepeat { return .swallow }  // global hotkeys ignore auto-repeat
@@ -212,8 +216,8 @@ final class Controller {
       case .hotkey(let action):
         DispatchQueue.main.async { MainActor.assumeIsolated { perform(action, start) } }
         return true
-      case .closeOverlay:
-        DispatchQueue.main.async { MainActor.assumeIsolated { closeOverlay() } }
+      case .step(let back):
+        DispatchQueue.main.async { MainActor.assumeIsolated { step(back) } }
         return true
       case .overlayKey:
         // ⌘-chords are swallowed but not interpreted (⌘J is not `j`).
@@ -306,7 +310,9 @@ final class Controller {
     let state = OverlayState(columns: cols, groupNames: store.groupNames, selecting: focusAnchor(cols))
     overlay = state
     tapState.withLock { $0.overlayVisible = true }
-    panel.show(state, groupNames: store.groupNames)
+    panel.show(
+      state, groupNames: store.groupNames, focusedKey: tracker.focusedKey,
+      focusedFrame: tracker.focusedFrame)
     installMouseMonitor()
     let elapsed = (ContinuousClock.now - start).components
     let ms = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
@@ -337,9 +343,11 @@ final class Controller {
     if overlay != nil { hideOverlay() }
   }
 
-  /// The overlay hotkey pressed while the overlay is open closes it.
-  private func overlayHotkeyWhileOpen() {
-    if overlay != nil { hideOverlay() }
+  /// The overlay hotkey pressed while the overlay is open steps to the next item (with ⇧, the
+  /// previous one), like ⇥/⇧⇥.
+  private func overlayHotkeyWhileOpen(back: Bool) {
+    guard overlay != nil else { return }
+    handleOverlayKey(back ? .backtab : .tab)
   }
 
   private func handleOverlayEvent(_ event: CGEvent) {

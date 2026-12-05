@@ -192,3 +192,21 @@ import Foundation
   s.prune(keeping: [], alive: [k(1, 10)]); s.dropEmptyGroups()
   #expect(s.groupNames == ["api"])
 }
+@Test func itemFlagsFromInstance() {
+  var minimized = inst(1, "A", window: 10); minimized.isMinimized = true
+  var hidden = inst(2, "B", window: 20); hidden.isAppHidden = true
+  let windowless = inst(3, "C")
+  var unresolved = inst(4, "D", window: 40); unresolved.isResolved = false
+  var hiddenWindowless = inst(5, "E"); hiddenWindowless.isAppHidden = true
+  let plain = inst(6, "F", window: 60)
+  #expect(plain.isMinimized == false && plain.isAppHidden == false && plain.isResolved == true && plain.frame == nil)
+  let items = GroupStore(groupNames: []).columns(for: [minimized, hidden, windowless, unresolved, hiddenWindowless, plain])
+    .flatMap(\.items)
+  let flags = Dictionary(uniqueKeysWithValues: items.map { ($0.key, $0.flags) })
+  #expect(flags[k(1, 10)] == [.minimized])
+  #expect(flags[k(2, 20)] == [.hidden])
+  #expect(flags[k(3)] == [.windowless])
+  #expect(flags[k(4, 40)] == [.unresolved])
+  #expect(flags[k(5)] == [.hidden, .windowless])
+  #expect(flags[k(6, 60)] == [])
+}
