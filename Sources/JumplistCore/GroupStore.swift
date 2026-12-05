@@ -153,9 +153,18 @@ public struct GroupStore: Equatable, Sendable {
         members[g] = list
     }
 
-    /// Drops everything not in `present`. A tagged windowless `(pid, nil)` key whose app now has windows
-    /// hands its group slot and alias to the app's lowest-numbered untagged window.
+    /// Drops everything not in `present`. Same as `prune(keeping: present, alive: Set(present))`.
     public mutating func prune(keeping present: [WindowKey]) {
+        prune(keeping: present, alive: Set(present))
+    }
+
+    /// Drops memberships and aliases of keys that are neither listed (`present`) nor still exist
+    /// (`alive`: every window ID the WindowServer lists for a running app, plus `(pid, nil)` for
+    /// each running app). A key that is alive but not listed (e.g. a window briefly not
+    /// switchable while its app is busy) keeps its group and alias but isn't shown.
+    /// A tagged windowless `(pid, nil)` key that isn't listed while its app has listed windows
+    /// hands its group slot and alias to the app's lowest-numbered untagged listed window.
+    public mutating func prune(keeping present: [WindowKey], alive: Set<WindowKey>) {
         let presentSet = Set(present)
         for (name, list) in members.sorted(by: { $0.key < $1.key }) {
             for (index, key) in list.enumerated() where key.windowID == nil && !presentSet.contains(key) {
@@ -167,10 +176,11 @@ public struct GroupStore: Equatable, Sendable {
                 aliases[key] = nil
             }
         }
+        let keep = presentSet.union(alive)
         for name in Array(members.keys) {
-            members[name]?.removeAll { !presentSet.contains($0) }
+            members[name]?.removeAll { !keep.contains($0) }
         }
-        aliases = aliases.filter { presentSet.contains($0.key) }
+        aliases = aliases.filter { keep.contains($0.key) }
     }
 
     public func columns(for instances: [Instance]) -> [Column] {

@@ -127,3 +127,44 @@ import Foundation
     s.prune(keeping: [k(2, 5)])
     #expect(s.group(of: k(1, 10)) == nil && s.alias(of: k(1, 10)) == nil && s.group(of: k(1, 11)) == nil)
 }
+
+@Test func tagSurvivesTransientDropWhileWindowServerStillListsIt() {
+    var s = GroupStore(groupNames: ["g"])
+    s.tag(k(1, 10), into: "g", alias: "main")
+    // Window 10 is briefly not switchable (busy app): the app shows as (1, nil), but the
+    // WindowServer still lists window 10.
+    s.prune(keeping: [k(1)], alive: [k(1), k(1, 10)])
+    #expect(s.group(of: k(1, 10)) == "g"); #expect(s.alias(of: k(1, 10)) == "main")
+    #expect(s.columns(for: [inst(1, "A")]).map(\.name) == ["other"])  // hidden while not listed
+    #expect(s.group(of: k(1)) == nil)
+    s.prune(keeping: [k(1, 10)], alive: [k(1), k(1, 10)])
+    let cols = s.columns(for: [inst(1, "A", window: 10)])
+    #expect(cols.map(\.name) == ["g"]); #expect(cols[0].items[0].alias == "main")
+}
+
+@Test func tagDiesWhenWindowIDGoneFromWindowServer() {
+    var s = GroupStore(groupNames: ["g"])
+    s.tag(k(1, 10), into: "g", alias: "main")
+    s.prune(keeping: [k(1, 11)], alive: [k(1), k(1, 11)])
+    #expect(s.group(of: k(1, 10)) == nil); #expect(s.alias(of: k(1, 10)) == nil)
+    s.prune(keeping: [k(1, 10)], alive: [k(1), k(1, 10)])  // an ID reappearing doesn't revive it
+    #expect(s.group(of: k(1, 10)) == nil)
+}
+
+@Test func windowlessCarryOverStillWorksWithAliveSet() {
+    var s = GroupStore(groupNames: ["comms"])
+    s.tag(k(7), into: "comms", alias: "work slack")
+    s.prune(keeping: [k(7, 41), k(7, 40)], alive: [k(7), k(7, 40), k(7, 41), k(7, 99)])
+    #expect(s.group(of: k(7, 40)) == "comms"); #expect(s.alias(of: k(7, 40)) == "work slack")
+    #expect(s.group(of: k(7)) == nil); #expect(s.alias(of: k(7)) == nil)
+    #expect(s.group(of: k(7, 41)) == nil)
+}
+
+@Test func windowlessTagKeptWhileAppRunsWithoutAnHeir() {
+    var s = GroupStore(groupNames: ["g"])
+    s.tag(k(7), into: "g", alias: nil)
+    s.prune(keeping: [k(8)], alive: [k(7), k(8)])  // app 7 not enumerated yet, still running
+    #expect(s.group(of: k(7)) == "g")
+    s.prune(keeping: [k(8)], alive: [k(8)])  // app 7 quit
+    #expect(s.group(of: k(7)) == nil)
+}
