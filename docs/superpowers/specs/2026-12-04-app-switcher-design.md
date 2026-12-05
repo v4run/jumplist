@@ -79,7 +79,7 @@ User picked 1.
 - An instance belongs to **at most one group** (confirmed by user). So "current group" is always the frontmost instance's group, `H`/`L` *move*, and `x` returns it to "other".
 - Within a group, order is the order instances were tagged, adjustable by the user.
 - "other": untagged running instances, ordered by **launch time** (oldest first) — stable, never recency.
-- Empty groups (no running members) are **hidden** in the overlay but kept in config.
+- Empty groups (no running members) are **hidden** in the overlay but kept in config. *(Superseded 2026-12-05 by the user: a group is deleted, from the list and from config, as soon as it holds no window.)*
 
 ### Config file
 

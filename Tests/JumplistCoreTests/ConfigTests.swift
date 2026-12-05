@@ -59,3 +59,9 @@ import Testing
   #expect(updatingGroups(in: "groups = nope\n[keys]\n", to: ["a"]) == nil)
   #expect(updatingGroups(in: "groups = [\"a\"] trailing\n", to: ["a"]) == nil)
 }
+
+@Test func updatingGroupsToEmptyWritesEmptyArray() {
+  let out = updatingGroups(in: "groups = [\"a\", \"b\"]\n\n[keys]\nlast = \"alt-`\"\n", to: [])
+  #expect(out == "groups = []\n\n[keys]\nlast = \"alt-`\"\n")
+  #expect(parseConfig(out ?? "").config.groups == [])
+}

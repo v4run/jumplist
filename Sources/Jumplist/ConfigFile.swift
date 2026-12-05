@@ -105,15 +105,15 @@ final class ConfigFile {
 
   /// Rewrites the `groups` array to `names`, suppressing the self-triggered reload. Leaves the
   /// file untouched (and logs) when the existing array cannot be rewritten safely.
-  func appendGroup(names: [String]) {
+  func writeGroups(names: [String]) {
     guard let text = readText() else {
-      log.error("appendGroup skipped: config unreadable; leaving file untouched")
+      log.error("writeGroups skipped: config unreadable; leaving file untouched")
       return
     }
     guard let updated = updatingGroups(in: text, to: names) else {
       // Never add a second `groups` key: the new group stays in memory only until the user
       // fixes the file (the next reload replaces the in-memory group list).
-      log.error("appendGroup skipped: cannot safely rewrite the groups array; leaving file untouched")
+      log.error("writeGroups skipped: cannot safely rewrite the groups array; leaving file untouched")
       return
     }
     suppressUntil = Date().addingTimeInterval(0.6)

@@ -107,6 +107,7 @@ final class Controller {
 
   func apply(config: Config) {
     store.setGroupNames(config.groups)
+    syncGroups()
     var map: [KeyChord: HotkeyAction] = [:]
     for (action, chord) in config.keys { map[chord] = action }
     let snapshot = map
@@ -146,6 +147,7 @@ final class Controller {
     // Tags survive while the WindowServer still lists the window, even if it's briefly unlisted.
     let alive = tracker.aliveKeys
     store.prune(keeping: keys, alive: alive)
+    syncGroups()
     let cols = columns()
     if let f = tracker.focusedKey {
       if f != anchoredFocus {
@@ -366,19 +368,28 @@ final class Controller {
       return
     case .tag(let key, let group, let alias):
       if present.contains(key), store.tag(key, into: group, alias: alias) {
-        configFile.appendGroup(names: store.groupNames)
+        configFile.writeGroups(names: store.groupNames)
       }
+      syncGroups()
       regrouped(key)
     case .untag(let key):
       if present.contains(key) { store.untag(key) }
+      syncGroups()
       regrouped(key)
     case .moveGroup(let key, let delta):
       if present.contains(key) { store.moveToAdjacentGroup(key, delta: delta) }
+      syncGroups()
       regrouped(key)
     case .reorder(let key, let delta):
       if present.contains(key) { store.reorder(key, delta: delta) }
     }
     refreshOverlay()
+  }
+
+  /// Groups exist only while they hold a window: drops empty ones and writes the shorter list to
+  /// the config file.
+  private func syncGroups() {
+    if store.dropEmptyGroups() { configFile.writeGroups(names: store.groupNames) }
   }
 
   /// The current item may have changed group: it becomes that group's last-used item.

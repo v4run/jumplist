@@ -70,7 +70,11 @@ last          = "alt-`"
   comments and a trailing comma). Strings can be `"double"` or `'single'` quoted.
 - A chord is modifiers (`cmd`, `alt`/`opt`, `ctrl`, `shift`) plus a key, joined with `-`. Keys
   use US-ANSI positions. Shifted symbols imply Shift, so `alt-}` is ⌥⇧].
-- Creating a new group from the overlay rewrites the `groups` line, and everything else in the
+- **Groups exist only while they hold a window.** When a group's last window leaves (`x`,
+  `H`/`L`, closing the window, quitting the app), the group is deleted and removed from
+  `groups`. Names you add to `groups` by hand are deleted on the next load unless a window is
+  already in them, so create groups with `t` instead.
+- Creating or deleting a group rewrites the `groups` line, and everything else in the
   file is kept. A multi-line array becomes one line. If the file's `groups` value cannot be
   rewritten safely (for example, a missing `]`), the file is left alone and the new group exists
   only until the next reload.
@@ -109,7 +113,7 @@ Clicking anywhere outside it, or activating another app, closes it.
 | `/` | Filter mode |
 | `t` | Tag mode |
 | `x` | Untag (move to `other`) |
-| `H` / `L` | Move the item to the previous / next group, including empty groups and `other` |
+| `H` / `L` | Move the item to the previous / next group, or to `other` past the last one |
 | `J` / `K` | Move the item down / up within its group |
 
 You can keep holding ⌥ after ⌥⇥. The keys still work, so ⌥J acts as `j`.

@@ -93,6 +93,17 @@ public struct GroupStore: Equatable, Sendable {
         aliases = aliases.filter { tagged.contains($0.key) }
     }
 
+    /// Removes every group that has no members (listed or hidden-but-alive). Groups exist only
+    /// while they hold a window. Returns true if any group was removed.
+    @discardableResult
+    public mutating func dropEmptyGroups() -> Bool {
+        let kept = groupNames.filter { members[$0]?.isEmpty == false }
+        if kept == groupNames { return false }
+        groupNames = kept
+        members = members.filter { kept.contains($0.key) }
+        return true
+    }
+
     private mutating func removeMembership(_ key: WindowKey) {
         for k in Array(members.keys) {
             members[k]?.removeAll { $0 == key }

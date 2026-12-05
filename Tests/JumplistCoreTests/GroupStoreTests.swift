@@ -168,3 +168,27 @@ import Foundation
     s.prune(keeping: [k(8)], alive: [k(8)])  // app 7 quit
     #expect(s.group(of: k(7)) == nil)
 }
+
+@Test func dropEmptyGroupsRemovesOnlyGroupsWithoutMembers() {
+  var s = GroupStore(groupNames: ["api", "web", "comms"])
+  s.tag(k(1, 10), into: "web", alias: nil)
+  #expect(s.dropEmptyGroups() == true)
+  #expect(s.groupNames == ["web"])
+  #expect(s.dropEmptyGroups() == false)
+}
+
+@Test func groupDisappearsWhenLastWindowLeaves() {
+  var s = GroupStore(groupNames: ["api", "web"])
+  s.tag(k(1, 10), into: "api", alias: nil); s.tag(k(2, 20), into: "web", alias: nil)
+  s.untag(k(1, 10)); s.dropEmptyGroups()
+  #expect(s.groupNames == ["web"])
+  s.prune(keeping: [k(1, 10)]); s.dropEmptyGroups()
+  #expect(s.groupNames == [])
+}
+
+@Test func hiddenButAliveMemberKeepsGroup() {
+  var s = GroupStore(groupNames: ["api"])
+  s.tag(k(1, 10), into: "api", alias: nil)
+  s.prune(keeping: [], alive: [k(1, 10)]); s.dropEmptyGroups()
+  #expect(s.groupNames == ["api"])
+}
