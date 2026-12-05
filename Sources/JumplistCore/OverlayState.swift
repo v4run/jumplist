@@ -117,7 +117,7 @@ public struct OverlayState: Equatable, Sendable {
             reset(&self); moveColumn(to: col + n); return nil
         case .left:
             reset(&self); moveColumn(to: col - n); return nil
-        case .backspace, .tab:
+        case .backspace, .tab, .ctrlW, .ctrlU:
             reset(&self); return nil
         case .char(let ch):
             if wasG {

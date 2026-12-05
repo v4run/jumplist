@@ -235,7 +235,7 @@ final class Controller {
     // ⌥⇥, it is the Option character (⌥J → ∆). Both ignore those modifiers but keep Shift.
     let characters = (control || option) ? ns?.charactersIgnoringModifiers : ns?.characters
     let code = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
-    return JumplistCore.overlayKey(keyCode: code, characters: characters, control: control)
+    return JumplistCore.overlayKey(keyCode: code, characters: characters, control: control, option: option)
   }
 
   nonisolated static func chord(from event: CGEvent) -> KeyChord {

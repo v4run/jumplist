@@ -110,3 +110,44 @@ private let cols: [Column] = [
     _ = s.handle(.char("t")); _ = s.handle(.tab)
     #expect(s.handle(.enter) == .tag(k(1), group: "api", alias: nil))
 }
+
+@Test func ctrlWDeletesWordAndCtrlUClearsInFilter() {
+    var s = OverlayState(columns: cols, groupNames: [], selecting: k(1))
+    _ = s.handle(.char("/")); for c in "chrome  sta" { _ = s.handle(.char(c)) }
+    _ = s.handle(.ctrlW); #expect(s.mode == .filter(query: "chrome  "))
+    _ = s.handle(.ctrlW); #expect(s.mode == .filter(query: ""))
+    _ = s.handle(.ctrlW); #expect(s.mode == .filter(query: ""))  // stays in filter
+    for c in "ab cd" { _ = s.handle(.char(c)) }
+    _ = s.handle(.ctrlU); #expect(s.mode == .filter(query: ""))
+}
+
+@Test func ctrlWAndCtrlUEditTheActiveTagField() {
+    var s = OverlayState(columns: cols, groupNames: ["a", "b"], selecting: k(4))
+    _ = s.handle(.char("t"))  // group "b", alias "staging"
+    for c in " two" { _ = s.handle(.char(c)) }
+    _ = s.handle(.ctrlW)
+    guard case .tag(let p) = s.mode else { Issue.record("not tag mode"); return }
+    #expect(p.groupInput == "b "); #expect(p.aliasInput == "staging")
+    _ = s.handle(.tab); _ = s.handle(.ctrlU)
+    guard case .tag(let p2) = s.mode else { Issue.record("not tag mode"); return }
+    #expect(p2.aliasInput == ""); #expect(p2.groupInput == "b ")
+}
+
+@Test func emptyGroupNameUntags() {
+    var s = OverlayState(columns: cols, groupNames: ["a", "b"], selecting: k(4))
+    _ = s.handle(.char("t")); _ = s.handle(.ctrlU)
+    guard case .tag(let p) = s.mode else { Issue.record("not tag mode"); return }
+    #expect(tagOptions(for: p, groupNames: ["a", "b"]).first == .untag)
+    #expect(s.handle(.enter) == .untag(k(4))); #expect(s.mode == .normal)
+}
+
+@Test func emptyGroupNameCanStillPickAGroupFromTheList() {
+    var s = OverlayState(columns: cols, groupNames: ["a", "b"], selecting: k(1))
+    _ = s.handle(.char("t")); _ = s.handle(.ctrlU); _ = s.handle(.ctrlN)
+    #expect(s.handle(.enter) == .tag(k(1), group: "a", alias: nil))
+}
+
+@Test func typingOtherOffersUntagFirst() {
+    let p = TagPrompt(key: k(1), groupInput: "Other", aliasInput: "", editingAlias: false, highlighted: 0)
+    #expect(tagOptions(for: p, groupNames: ["a"]).first == .untag)
+}

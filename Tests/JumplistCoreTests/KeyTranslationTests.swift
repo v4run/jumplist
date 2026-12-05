@@ -16,3 +16,10 @@ import Testing
     #expect(overlayKey(keyCode: 21, characters: "$", control: false) == .char("$"))
     #expect(overlayKey(keyCode: 0, characters: nil, control: false) == nil)
 }
+
+@Test func readlineEditingKeys() {
+    #expect(overlayKey(keyCode: 13, characters: "w", control: true) == .ctrlW)
+    #expect(overlayKey(keyCode: 32, characters: "u", control: true) == .ctrlU)
+    #expect(overlayKey(keyCode: 4, characters: "h", control: true) == .backspace)
+    #expect(overlayKey(keyCode: 51, characters: nil, control: false, option: true) == .ctrlW)
+}

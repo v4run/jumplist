@@ -249,6 +249,7 @@ private struct TagLine: View {
 
   private func label(_ option: TagOption) -> String {
     switch option {
+    case .untag: return "no group (other)"
     case .existing(let name): return name
     case .create(let name): return "create “\(name)”"
     }

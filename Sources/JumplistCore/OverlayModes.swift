@@ -17,8 +17,24 @@ public struct TagPrompt: Equatable, Sendable {
 }
 
 public enum TagOption: Equatable, Sendable {
+    /// Remove the item's group (it goes to "other").
+    case untag
     case existing(String)
     case create(String)
+}
+
+/// Text-field editing shared by the filter and tag prompts: ⌃W deletes the previous word
+/// (trailing spaces, then up to the previous space), ⌃U clears.
+func edited(_ text: String, _ key: OverlayKey) -> String? {
+    switch key {
+    case .ctrlU: return ""
+    case .ctrlW:
+        var s = Substring(text)
+        while s.last == " " { s = s.dropLast() }
+        while let c = s.last, c != " " { s = s.dropLast() }
+        return String(s)
+    default: return nil
+    }
 }
 
 public func tagOptions(for prompt: TagPrompt, groupNames: [String]) -> [TagOption] {
@@ -33,7 +49,10 @@ public func tagOptions(for prompt: TagPrompt, groupNames: [String]) -> [TagOptio
     if let exact = scored.firstIndex(where: { $0.name.lowercased() == lower }) {
         scored.insert(scored.remove(at: exact), at: 0)
     }
-    var options = scored.map { TagOption.existing($0.name) }
+    // An empty name (or "other") means no group: offer that first, so clearing the field and
+    // pressing Enter untags, while ⌃N/↓ can still pick an existing group.
+    var options = (input.isEmpty || lower == otherGroupName) ? [TagOption.untag] : []
+    options += scored.map { TagOption.existing($0.name) }
     if !input.isEmpty, lower != "other", !groupNames.contains(where: { $0.lowercased() == lower }) {
         options.append(.create(input))
     }
@@ -81,6 +100,8 @@ extension OverlayState {
         case .right: moveColumn(to: col + 1)
         case .left: moveColumn(to: col - 1)
         case .tab: break
+        case .ctrlW, .ctrlU:
+            if let q = edited(query, key) { setQuery(q) }
         }
         return nil
     }
@@ -160,6 +181,9 @@ extension OverlayState {
             let option = options[min(max(p.highlighted, 0), options.count - 1)]
             let name: String
             switch option {
+            case .untag:
+                mode = .normal
+                return .untag(p.key)
             case .existing(let n), .create(let n): name = n
             }
             let alias = p.aliasInput.trimmingCharacters(in: .whitespaces)
@@ -177,6 +201,9 @@ extension OverlayState {
             p.highlighted = min(p.highlighted + 1, max(options.count - 1, 0))
         case .up, .ctrlP:
             p.highlighted = max(p.highlighted - 1, 0)
+        case .ctrlW, .ctrlU:
+            if p.editingAlias { p.aliasInput = edited(p.aliasInput, key) ?? p.aliasInput }
+            else { p.groupInput = edited(p.groupInput, key) ?? p.groupInput; p.highlighted = 0 }
         case .left, .right: break
         }
         mode = .tag(p)

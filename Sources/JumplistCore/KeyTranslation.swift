@@ -2,9 +2,12 @@ import Foundation
 
 public enum OverlayKey: Equatable, Sendable {
     case char(Character), enter, escape, backspace, tab, up, down, left, right, ctrlN, ctrlP
+    /// Text fields: delete the previous word / clear the field.
+    case ctrlW, ctrlU
 }
 
-public func overlayKey(keyCode: UInt16, characters: String?, control: Bool) -> OverlayKey? {
+public func overlayKey(keyCode: UInt16, characters: String?, control: Bool, option: Bool = false) -> OverlayKey? {
+    if keyCode == 51, option { return .ctrlW }  // ⌥⌫ deletes a word, as in every macOS text field
     switch keyCode {
     case 36, 76: return .enter
     case 53: return .escape
@@ -20,6 +23,9 @@ public func overlayKey(keyCode: UInt16, characters: String?, control: Bool) -> O
         switch characters {
         case "n": return .ctrlN
         case "p": return .ctrlP
+        case "w": return .ctrlW
+        case "u": return .ctrlU
+        case "h": return .backspace
         default: return nil
         }
     }

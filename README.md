@@ -126,6 +126,7 @@ The best match is selected.
 | ↓ / ↑, ⌃N / ⌃P | Next / previous match across all columns |
 | ← / → | Previous / next column |
 | Enter | Switch to the selection |
+| ⌃W or ⌥⌫ / ⌃U / ⌃H | Delete the previous word / clear the query / backspace |
 | Backspace on an empty query, or Esc | Back to normal mode |
 
 **Tag mode** (`t`): the group field starts with the item's current group, or empty if it is
@@ -135,8 +136,9 @@ in `other`. The alias field starts with its current alias.
 | --- | --- |
 | type | Edit the group name (fuzzy completion, or create a new group) |
 | ↓ / ↑, ⌃N / ⌃P | Choose a completion |
+| ⌃W or ⌥⌫ / ⌃U / ⌃H | Delete the previous word / clear the field / backspace |
 | Tab | Switch between the group and alias fields |
-| Enter | Apply. Keeping the same group only changes the alias, and the position stays. |
+| Enter | Apply. Keeping the same group only changes the alias, and the position stays. An empty group name (or `other`) selects **no group (other)** and untags the item, like `x`; ⌃N still lets you pick a group from the list instead. |
 | Esc | Cancel |
 
 To change only an alias, press `t`, then Tab, edit the alias, and press Enter.
