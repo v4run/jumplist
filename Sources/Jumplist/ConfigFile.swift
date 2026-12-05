@@ -15,7 +15,9 @@ final class ConfigFile {
 
   private(set) var config: Config = .defaults
   private(set) var warnings: [String] = []
-  var onChange: ((Config) -> Void)?
+  /// Called with the new config; `fromDisk` is false for an in-app `writeSetting` (whose
+  /// groups already match memory, so group state and undo must be left alone).
+  var onChange: ((Config, _ fromDisk: Bool) -> Void)?
 
   private var dirSource: DispatchSourceFileSystemObject?
   private var fileSource: DispatchSourceFileSystemObject?
@@ -100,7 +102,7 @@ final class ConfigFile {
   func reload() {
     load()
     log.info("config reloaded: \(self.warnings.count) warnings")
-    onChange?(config)
+    onChange?(config, true)
   }
 
   /// Rewrites the `groups` array to `names`, suppressing the self-triggered reload. Leaves the
@@ -147,6 +149,6 @@ final class ConfigFile {
     let parsed = parseConfig(updated)
     config = parsed.config
     warnings = parsed.warnings
-    onChange?(config)
+    onChange?(config, false)
   }
 }

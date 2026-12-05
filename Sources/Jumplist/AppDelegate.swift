@@ -14,9 +14,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     configFile.load()
-    configFile.onChange = { [weak self] config in
+    configFile.onChange = { [weak self] config, fromDisk in
       self?.rebuildMenu()
-      self?.controller?.apply(config: config)
+      self?.controller?.apply(config: config, fromDisk: fromDisk)
     }
     configFile.startWatching()
 

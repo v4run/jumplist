@@ -119,10 +119,15 @@ final class Controller {
     tapRetryTimer = nil
   }
 
-  func apply(config: Config) {
-    store.setGroupNames(config.groups)
-    // The file is the source of truth now: an undo must not restore a pre-load group list.
-    undoStack = UndoStack()
+  /// `fromDisk` (a load or an external edit): the file's group list replaces the store's and the
+  /// undo stack is cleared. A Settings-window write (`fromDisk == false`) only applies hotkeys
+  /// and `[ui]`, leaving groups and undo untouched.
+  func apply(config: Config, fromDisk: Bool = true) {
+    if fromDisk {
+      store.setGroupNames(config.groups)
+      // The file is the source of truth now: an undo must not restore a pre-load group list.
+      undoStack = UndoStack()
+    }
     var map: [KeyChord: HotkeyAction] = [:]
     for (action, chord) in config.keys { map[chord] = action }
     let snapshot = map
