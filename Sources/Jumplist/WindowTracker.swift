@@ -33,6 +33,8 @@ final class WindowTracker {
   private let workspace: WorkspaceMonitor
   private var apps: [Int32: AppInfo] = [:]
   private var windows: [Int32: [TrackedWindow]] = [:]
+  /// Every window ID the WindowServer listed per app at its last enumeration.
+  private var windowServerIDs: [Int32: Set<UInt32>] = [:]
   private var frontmostPID: Int32?
   private var started = false
   private let observers = WindowObservers()
@@ -63,6 +65,8 @@ final class WindowTracker {
         enumerator.request([pid], followUps: true)
         DispatchQueue.main.async { MainActor.assumeIsolated { self?.reattached(pid) } }
       case .focus(let box):
+        // Focus usually moves because a window closed or opened: re-check the list too.
+        enumerator.request([pid])
         focusQueue.async { [weak self] in
           let key = WindowKey(pid: pid, windowID: Self.windowID(of: box.element))
           DispatchQueue.main.async { MainActor.assumeIsolated { self?.focusResolved(key) } }
@@ -91,6 +95,23 @@ final class WindowTracker {
     windows[key.pid]?.first { $0.key == key }
   }
 
+  /// Keys that still exist, listed or not: `(pid, nil)` for every tracked app plus every window
+  /// ID the WindowServer listed for it at its last enumeration. Tags on these survive pruning.
+  var aliveKeys: Set<WindowKey> {
+    var out = Set<WindowKey>()
+    for pid in apps.keys {
+      out.insert(WindowKey(pid: pid))
+      for id in windowServerIDs[pid] ?? [] { out.insert(WindowKey(pid: pid, windowID: id)) }
+      for w in windows[pid] ?? [] { out.insert(w.key) }
+    }
+    return out
+  }
+
+  /// Re-enumerates `pid` soon (e.g. a switch target turned out to be gone).
+  func refresh(_ pid: Int32) {
+    enumerator.request([pid])
+  }
+
   // MARK: Workspace events
 
   private func track(_ app: AppInfo) {
@@ -106,6 +127,7 @@ final class WindowTracker {
   private func untrack(_ pid: Int32) {
     guard apps.removeValue(forKey: pid) != nil else { return }
     windows[pid] = nil
+    windowServerIDs[pid] = nil
     observers.remove(pid: pid)
     if frontmostPID == pid { frontmostPID = nil }
     if focusedKey?.pid == pid { focusedKey = nil }
@@ -143,14 +165,20 @@ final class WindowTracker {
 
   // MARK: Results (main)
 
-  private func publish(_ results: [Int32: [TrackedWindow]], elapsed: Duration) {
+  private func publish(_ results: [Int32: AppWindows], elapsed: Duration) {
     var changed: [Int32] = []
-    for (pid, new) in results where apps[pid] != nil {
+    for (pid, result) in results where apps[pid] != nil {
+      let new = result.windows
       let old = windows[pid] ?? []
       if old.map(\.key) != new.map(\.key) || old.map(\.title) != new.map(\.title) {
         changed.append(pid)
       }
       windows[pid] = new  // always refresh elements and minimized/full-screen state
+      windowServerIDs[pid] = result.windowServerIDs
+      // Per-window observers (destroyed, retitled, minimized) for the windows now listed.
+      observers.watchWindows(
+        pid: pid,
+        new.compactMap { w in w.element.map { (w.key.windowID ?? 0, ElementBox(element: $0)) } })
     }
     log.debug("enumerated \(results.count) app(s) in \(elapsed.milliseconds, format: .fixed(precision: 1)) ms")
     guard !changed.isEmpty else { return }
@@ -213,6 +241,13 @@ final class WindowTracker {
 
 // MARK: - Enumeration (blocking; background queues only)
 
+/// One app's enumeration: its switchable windows, plus every window ID the WindowServer lists
+/// for it (switchable or not), which tells "temporarily not switchable" from "gone".
+struct AppWindows: Sendable {
+  var windows: [TrackedWindow]
+  var windowServerIDs: Set<UInt32>
+}
+
 /// One WindowServer snapshot (window IDs on every Space + their descriptions), grouped by
 /// owner PID, so enumerating many apps fetches the system-wide list once.
 struct WindowServerSnapshot: Sendable {
@@ -221,6 +256,12 @@ struct WindowServerSnapshot: Sendable {
 
 nonisolated extension WindowTracker {
   private static let axTimeout: Float = 0.25
+  private static let enumerationLog = Logger(subsystem: "local.jumplist.Jumplist", category: "enumerate")
+
+  /// The only windows `isSwitchable` can keep without an AX element.
+  private static func couldBeSwitchableWithoutAX(_ w: CGWindow) -> Bool {
+    w.layer == 0 && w.bounds.width >= 100 && w.bounds.height >= 100
+  }
   /// Wall-clock budget for one app's remote-token scan.
   private static let scanBudget: Duration = .milliseconds(250)
 
@@ -233,30 +274,58 @@ nonisolated extension WindowTracker {
 
   /// `enumerate(pid:)` for several apps, sharing one WindowServer snapshot.
   /// nil when the WindowServer snapshot failed: "no result", not "no windows".
-  static func enumerate(pids: some Collection<Int32>) -> [Int32: [TrackedWindow]]? {
+  static func enumerate(pids: some Collection<Int32>) -> [Int32: AppWindows]? {
     guard let snapshot = windowServerSnapshot() else { return nil }
-    var out: [Int32: [TrackedWindow]] = [:]
-    for pid in pids { out[pid] = enumerate(pid: pid, in: snapshot) }
+    var out: [Int32: AppWindows] = [:]
+    for pid in pids {
+      out[pid] = AppWindows(
+        windows: enumerate(pid: pid, in: snapshot),
+        windowServerIDs: Set((snapshot.byPID[pid] ?? []).map(\.id)))
+    }
     return out
+  }
+
+  /// Whether the WindowServer still lists window `key.windowID`, owned by `key.pid`. Reads only
+  /// kCGWindowNumber/kCGWindowOwnerPID (no AX, no Screen Recording). Cheap enough for main.
+  static func windowExists(_ key: WindowKey) -> Bool {
+    guard let wid = key.windowID else { return false }
+    var pointers = [UnsafeRawPointer(bitPattern: UInt(wid))]
+    let array = pointers.withUnsafeMutableBufferPointer {
+      CFArrayCreate(nil, $0.baseAddress, $0.count, nil)
+    }
+    guard let array,
+      let descriptions = CGWindowListCreateDescriptionFromArray(array) as? [[CFString: Any]]
+    else { return false }
+    return descriptions.contains {
+      ($0[kCGWindowNumber] as? NSNumber)?.uint32Value == wid
+        && ($0[kCGWindowOwnerPID] as? NSNumber)?.int32Value == key.pid
+    }
   }
 
   /// Returns `[]` when no window passes `isSwitchable`; the caller then shows the windowless
   /// `(pid, nil)` app item. Windows left without an AX element are kept only when resolution was
-  /// incomplete (AX failed, a symbol is missing, or the scan hit its budget); see
-  /// `switchableWindows`.
+  /// incomplete (AX failed, a symbol is missing, the scan hit its budget, or a resolved window
+  /// didn't answer its role read); see `switchableWindows`.
   static func enumerate(pid: Int32, in snapshot: WindowServerSnapshot) -> [TrackedWindow] {
     let cgWindows = snapshot.byPID[pid] ?? []
     guard !cgWindows.isEmpty else { return [] }
-    let wanted = Set(cgWindows.map(\.id))
+    // Only windows that could pass `isSwitchable` without AX (layer 0, at least 100x100) are
+    // worth hunting for: anything else without an element is dropped anyway, so it must neither
+    // drive the remote-token scan nor make resolution incomplete. kAXWindows is still matched
+    // against every ID (minimized windows are switchable whatever their bounds).
+    let all = Set(cgWindows.map(\.id))
+    let plausible = Set(cgWindows.filter(couldBeSwitchableWithoutAX).map(\.id))
 
-    let (published, axAnswered) = axWindows(pid: pid, wanted: wanted)
+    let (published, axAnswered) = axWindows(pid: pid, wanted: all)
     var elements = published
     var resolutionComplete = axAnswered
-    let unresolved = wanted.subtracting(elements.keys)
+    let unresolved = plausible.subtracting(elements.keys)
+    var scanned = 0
     if !unresolved.isEmpty {
-      let (found, scanComplete) = remoteTokenWindows(pid: pid, wanted: unresolved)
-      elements.merge(found) { a, _ in a }
-      resolutionComplete = resolutionComplete && scanComplete
+      let scan = remoteTokenWindows(pid: pid, wanted: unresolved)
+      elements.merge(scan.found) { a, _ in a }
+      resolutionComplete = resolutionComplete && scan.complete
+      scanned = scan.tried
     }
 
     let candidates = cgWindows.map { w -> WindowCandidate in
@@ -264,16 +333,24 @@ nonisolated extension WindowTracker {
         hasAX: false, role: nil, subrole: nil, title: nil,
         width: w.bounds.width, height: w.bounds.height, level: w.layer,
         isMinimized: false, isFullScreen: false)
-      if let el = elements[w.id] {
-        c.hasAX = true
-        c.role = string(el, kAXRoleAttribute)
-        c.subrole = string(el, kAXSubroleAttribute)
-        c.title = string(el, kAXTitleAttribute)
-        c.isMinimized = bool(el, kAXMinimizedAttribute)
-        c.isFullScreen = bool(el, "AXFullScreen")
+      guard let el = elements[w.id] else { return c }
+      let (role, roleErr) = stringResult(el, kAXRoleAttribute)
+      guard roleErr == .success || roleErr == .noValue || roleErr == .attributeUnsupported else {
+        // The app didn't answer (busy, timed out): judge this window as unresolved, so the
+        // size/level fallback keeps a real window instead of dropping it.
+        resolutionComplete = false
+        return c
       }
+      c.hasAX = true
+      c.role = role
+      c.subrole = string(el, kAXSubroleAttribute)
+      c.title = string(el, kAXTitleAttribute)
+      c.isMinimized = bool(el, kAXMinimizedAttribute)
+      c.isFullScreen = bool(el, "AXFullScreen")
       return c
     }
+    enumerationLog.debug(
+      "pid \(pid): \(all.count) ws window(s), \(plausible.count) plausible, \(unresolved.count) unresolved, scanned \(scanned) id(s), complete \(resolutionComplete)")
     return switchableWindows(candidates, resolutionComplete: resolutionComplete).map { i in
       let id = cgWindows[i].id
       return TrackedWindow(
@@ -381,12 +458,14 @@ nonisolated extension WindowTracker {
   /// The Bool is true when the scan finished (all matched, or every ID tried) within `scanBudget`
   /// without the app failing to answer; false when a symbol is missing, the budget ran out, or
   /// AX returned kAXErrorCannotComplete.
-  private static func remoteTokenWindows(pid: Int32, wanted: Set<UInt32>) -> ([UInt32: AXUIElement], Bool) {
+  private static func remoteTokenWindows(
+    pid: Int32, wanted: Set<UInt32>
+  ) -> (found: [UInt32: AXUIElement], complete: Bool, tried: Int) {
     guard let create = PrivateAPI.axCreateWithRemoteToken, let getWindow = PrivateAPI.axGetWindow,
       let token = CFDataCreateMutable(kCFAllocatorDefault, 20)
-    else { return ([:], false) }
+    else { return ([:], false, 0) }
     CFDataSetLength(token, 20)
-    guard let bytes = CFDataGetMutableBytePtr(token) else { return ([:], false) }
+    guard let bytes = CFDataGetMutableBytePtr(token) else { return ([:], false, 0) }
     memset(bytes, 0, 20)
     var pidField = pid
     memcpy(bytes, &pidField, 4)
@@ -396,25 +475,27 @@ nonisolated extension WindowTracker {
     var remaining = wanted
     var out: [UInt32: AXUIElement] = [:]
     let deadline = ContinuousClock.now + scanBudget
+    var tried = 0
     for elementID in UInt64(0)..<1000 {
-      if ContinuousClock.now >= deadline { return (out, false) }
+      if ContinuousClock.now >= deadline { return (out, false, tried) }
+      tried += 1
       var idField = elementID
       memcpy(bytes + 12, &idField, 8)
       guard let el = create(token)?.takeRetainedValue() else { continue }
       AXUIElementSetMessagingTimeout(el, axTimeout)
       var wid: CGWindowID = 0
       let err = getWindow(el, &wid)
-      if err == .cannotComplete { return (out, false) }  // app not answering
+      if err == .cannotComplete { return (out, false, tried) }  // app not answering
       guard err == .success, remaining.contains(wid) else { continue }
       let (role, roleErr) = stringResult(el, kAXRoleAttribute)
-      if roleErr == .cannotComplete { return (out, false) }
+      if roleErr == .cannotComplete { return (out, false, tried) }
       guard role == kAXWindowRole else { continue }
       out[wid] = el
       remaining.remove(wid)
       if remaining.isEmpty { break }
     }
     // The last IDs may have run past the budget.
-    return (out, remaining.isEmpty || ContinuousClock.now < deadline)
+    return (out, remaining.isEmpty || ContinuousClock.now < deadline, tried)
   }
 
   private static func string(_ el: AXUIElement, _ attr: String) -> String? {
