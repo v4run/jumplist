@@ -358,8 +358,9 @@ final class Controller {
   /// listed by the WindowServer (the cache can lag a close; raising a dead window ID would bring
   /// the app forward on another window), and a windowless app item's process must still be
   /// running. A gone item is dropped silently and its app re-enumerated.
+  /// `reopen` (⇧⏎) asks a windowless app to show a window regardless of `[ui] windowless`.
   @discardableResult
-  private func switchTo(_ key: WindowKey) -> Bool {
+  private func switchTo(_ key: WindowKey, reopen: Bool = false) -> Bool {
     let window = tracker.trackedWindow(key)
     if key.windowID != nil {
       guard window != nil else {
@@ -377,7 +378,7 @@ final class Controller {
         return false
       }
     }
-    Focus.activate(key, window: window)
+    Focus.activate(key, window: window, reopen: reopen || ui.windowless == .reopen)
     return true
   }
 
@@ -459,9 +460,9 @@ final class Controller {
     case .close:
       hideOverlay()
       return
-    case .switchTo(let key):
+    case .switchTo(let key, let reopen):
       hideOverlay()
-      switchTo(key)
+      switchTo(key, reopen: reopen)
       return
     case .tag(let key, let group, let alias):
       if present.contains(key) { store.tag(key, into: group, alias: alias) }

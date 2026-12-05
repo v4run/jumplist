@@ -2,7 +2,8 @@ import Foundation
 
 public enum OverlayEffect: Equatable, Sendable {
     case close
-    case switchTo(WindowKey)  // implies close
+    /// Implies close. `reopen`: ⇧⏎, also ask a windowless app to show a window (like a Dock click).
+    case switchTo(WindowKey, reopen: Bool = false)
     case tag(WindowKey, group: String, alias: String?)
     case untag(WindowKey)
     case moveGroup(WindowKey, delta: Int)
@@ -126,7 +127,7 @@ public struct OverlayState: Equatable, Sendable {
         switch key {
         case .enter, .shiftEnter:
             reset(&self)
-            return selectedKey.map { .switchTo($0) }
+            return selectedKey.map { .switchTo($0, reopen: key == .shiftEnter) }
         case .escape:
             reset(&self)
             return (hadCount || wasG) ? nil : .close

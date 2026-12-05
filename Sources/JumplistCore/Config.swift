@@ -24,15 +24,23 @@ public extension HotkeyAction {
 
 public enum OverlayScreen: String, Sendable { case focused, mouse }
 
+/// `[ui] windowless`: what selecting an app with no windows does. `activate` brings it forward
+/// like ⌘⇥; `reopen` also asks it to show a window, like clicking its Dock icon.
+public enum WindowlessAction: String, Sendable { case activate, reopen }
+
 public struct UISettings: Equatable, Sendable {
   public var switchPopup: Bool
   public var keyHints: Bool
   public var overlayScreen: OverlayScreen
+  public var windowless: WindowlessAction
 
-  public init(switchPopup: Bool, keyHints: Bool, overlayScreen: OverlayScreen) {
+  public init(
+    switchPopup: Bool, keyHints: Bool, overlayScreen: OverlayScreen, windowless: WindowlessAction = .activate
+  ) {
     self.switchPopup = switchPopup
     self.keyHints = keyHints
     self.overlayScreen = overlayScreen
+    self.windowless = windowless
   }
 
   public static let defaults = UISettings(switchPopup: true, keyHints: true, overlayScreen: .focused)
@@ -282,6 +290,12 @@ public func parseConfig(_ text: String) -> (config: Config, warnings: [String]) 
           continue
         }
         config.ui.overlayScreen = screen
+      case "windowless":
+        guard let spec = parseQuoted(value), let action = WindowlessAction(rawValue: spec) else {
+          warnings.append("line \(lineNo): windowless must be \"activate\" or \"reopen\"")
+          continue
+        }
+        config.ui.windowless = action
       default:
         warnings.append("line \(lineNo): unknown setting '\(key)'")
       }

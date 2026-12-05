@@ -24,7 +24,8 @@ Row marks:
   - ⊖ (`minus.circle`) the window is minimized;
   - a slashed eye (`eye.slash`) the app is hidden (⌘H);
   - a window with a plus (`macwindow.badge.plus`) a **windowless** item: the app has no windows,
-    and switching to it activates the app;
+    and switching to it brings the app forward without opening a window (like ⌘⇥). ⇧Enter also
+    asks it to show a window, like clicking its Dock icon; see `windowless` below;
   - ? in a circle (`questionmark.circle`) an **unresolved** window: it has no accessibility
     element, so Jumplist can only raise it by activating its app.
 
@@ -96,6 +97,7 @@ last          = "alt-`"
 switch_popup   = true        # show the HUD after a hotkey switch
 key_hints      = true        # show hint lines in the overlay
 overlay_screen = "focused"   # "focused" or "mouse"
+windowless     = "activate"  # "activate" (like ⌘⇥) or "reopen" (like a Dock click)
 ```
 
 - `groups` must come before `[keys]`. It can span several lines (`groups = [` … `]`, with
@@ -106,7 +108,12 @@ overlay_screen = "focused"   # "focused" or "mouse"
   above. `switch_popup = false` turns off the [switch HUD](#switch-hud). `key_hints = false` hides
   the overlay's hint lines (the tag-mode hint and the first-run "press `t`" hint).
   `overlay_screen = "focused"` opens the overlay and the HUD on the screen of the focused window,
-  and `"mouse"` opens them on the mouse's screen. A bad value (not `true`/`false`, or an unknown
+  and `"mouse"` opens them on the mouse's screen. `windowless` decides what Enter and the
+  hotkeys do on an app with no windows: `"activate"` brings it forward only, and `"reopen"` also
+  asks it to show a window, as a Dock click does. ⇧Enter always reopens. Reopening needs no extra
+  permission, but it only works when one copy of the app is running: with several (say, Chrome
+  profiles run as separate processes) Jumplist can't target one, so it just brings it forward.
+  A bad value (not `true`/`false`, or an unknown
   `overlay_screen`) or an unknown key is ignored, keeps the default, and adds a warning such as
   `line 12: overlay_screen must be "focused" or "mouse"`. Changes apply right away, with no
   restart.
@@ -145,6 +152,7 @@ It has two tabs.
 - **Show switch popup** (`switch_popup`) and **Show key hints** (`key_hints`).
 - **Overlay opens on** (`overlay_screen`): the screen of the focused window, or the screen with
   the mouse pointer.
+- **Selecting a windowless app** (`windowless`): brings it forward, or opens a window.
 - **Open config.toml** opens the file in your editor.
 
 **Keys** lists the six hotkeys. To change one:
@@ -222,7 +230,8 @@ with the keys below, and press Enter to switch.
 | `0` / `$` | First / last column |
 | `g1` … `g9` | Jump to the column of the group with that number (no-op if that group is hidden or does not exist) |
 | `go` | Jump to the `other` column |
-| Enter / ⇧Enter | Switch to the selected item and close |
+| Enter | Switch to the selected item and close |
+| ⇧Enter | Same, and a windowless app is asked to show a window (like a Dock click) |
 | Esc, ⌃[, ⌃C, `q` | Close without changing focus (Esc first cancels a pending count or `g`) |
 | `/` | Filter mode |
 | `t` | Tag mode |
@@ -250,7 +259,8 @@ The best match is selected.
 | ↓ / ↑, ⌃N / ⌃P, ⌃J / ⌃K | Next / previous match across all columns |
 | ⇥ / ⇧⇥ | Next / previous match (wraps) |
 | ← / → | Previous / next column |
-| Enter / ⇧Enter | Switch to the selection |
+| Enter | Switch to the selection |
+| ⇧Enter | Same, and a windowless app is asked to show a window |
 | ⌃W or ⌥⌫ / ⌃U / ⌃H | Delete the previous word / clear the query / backspace |
 | Backspace on an empty query, or Esc | Back to normal mode |
 

@@ -33,8 +33,33 @@ enum Focus {
   /// `window` is the tracker's cached entry; its AX element (if resolved) is un-minimized and
   /// raised. A window without an element (unresolved, e.g. on a full-screen Space) is switched
   /// to by SkyLight alone.
+  /// Sends the app a reopen request, as clicking its Dock icon does, by asking LaunchServices to
+  /// open the already-running app; most apps answer by showing their main window. Only done when
+  /// this is the bundle's sole running instance: LaunchServices can't target one of several
+  /// (e.g. Chrome profiles run as separate processes), and an Apple Event aimed at one pid would
+  /// need the Automation permission. Returns false when it didn't try, so the caller activates.
   @MainActor
-  static func activate(_ key: WindowKey, window: TrackedWindow?) {
+  private static func reopen(_ app: NSRunningApplication) -> Bool {
+    guard let id = app.bundleIdentifier, let url = app.bundleURL,
+      NSRunningApplication.runningApplications(withBundleIdentifier: id).count == 1
+    else { return false }
+    if app.isHidden { app.unhide() }
+    let config = NSWorkspace.OpenConfiguration()
+    config.activates = true
+    NSWorkspace.shared.openApplication(at: url, configuration: config) { _, error in
+      if let error { log.error("reopen failed: \(error.localizedDescription)") }
+    }
+    return true
+  }
+
+  /// `reopen` (windowless items only) also asks the app to show a window: see `reopen(_:)`.
+  @MainActor
+  static func activate(_ key: WindowKey, window: TrackedWindow?, reopen: Bool = false) {
+    if reopen, key.windowID == nil, let app = NSRunningApplication(processIdentifier: key.pid),
+      Self.reopen(app)
+    {
+      return
+    }
     let app = NSRunningApplication(processIdentifier: key.pid)
     if let app, app.isHidden { app.unhide() }
     let element = window?.element

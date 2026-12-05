@@ -112,7 +112,7 @@ extension OverlayState {
         case .escape:
             leaveFilter()
         case .enter, .shiftEnter:
-            if let key = selectedKey { mode = .normal; return .switchTo(key) }
+            if let target = selectedKey { mode = .normal; return .switchTo(target, reopen: key == .shiftEnter) }
         case .backspace:
             if query.isEmpty { leaveFilter() } else { setQuery(String(query.dropLast())) }
         case .char(let ch):

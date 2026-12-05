@@ -170,3 +170,16 @@ import Testing
   #expect(chordProblem(KeyChord(keyCode: 7, modifiers: [.cmd, .alt]), for: .overlay, in: [:]) == nil)
   #expect(chordProblem(KeyChord(keyCode: 38, modifiers: [.cmd]), for: .overlay, in: [:]) == nil)
 }
+
+// MARK: - [ui] windowless
+@Test func uiWindowlessDefaultsToActivate() {
+  #expect(UISettings.defaults.windowless == .activate)
+}
+@Test func uiWindowlessParsesReopen() {
+  let r = parseConfig("[ui]\nwindowless = \"reopen\"\n")
+  #expect(r.warnings.isEmpty); #expect(r.config.ui.windowless == .reopen)
+}
+@Test func uiWindowlessBadValueWarnsAndDefaults() {
+  let r = parseConfig("[ui]\nwindowless = \"open\"\n")
+  #expect(r.config.ui.windowless == .activate); #expect(r.warnings.count == 1)
+}

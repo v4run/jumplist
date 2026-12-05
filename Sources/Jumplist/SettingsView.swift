@@ -70,6 +70,7 @@ final class SettingsModel {
   func setSwitchPopup(_ on: Bool) { save("ui", [("switch_popup", on ? "true" : "false")]) }
   func setKeyHints(_ on: Bool) { save("ui", [("key_hints", on ? "true" : "false")]) }
   func setOverlayScreen(_ s: OverlayScreen) { save("ui", [("overlay_screen", tomlStringValue(s.rawValue))]) }
+  func setWindowless(_ w: WindowlessAction) { save("ui", [("windowless", tomlStringValue(w.rawValue))]) }
 
   /// Takes the app's current config. When the key bindings changed (e.g. an external edit),
   /// stale errors are dropped, except on a row mid-recording (its error is for the attempt).
@@ -214,6 +215,15 @@ private struct GeneralSettings: View {
           Text("Screen with the mouse pointer").tag(OverlayScreen.mouse)
         }
         .pickerStyle(.radioGroup)
+        Picker(
+          "Selecting a windowless app",
+          selection: Binding(get: { model.config.ui.windowless }, set: { model.setWindowless($0) })
+        ) {
+          Text("Brings it forward (like ⌘⇥)").tag(WindowlessAction.activate)
+          Text("Opens a window (like a Dock click)").tag(WindowlessAction.reopen)
+        }
+        .pickerStyle(.radioGroup)
+        Text("⇧⏎ in the overlay always opens a window.").font(.callout).foregroundStyle(.secondary)
       }
       Section {
         HStack {

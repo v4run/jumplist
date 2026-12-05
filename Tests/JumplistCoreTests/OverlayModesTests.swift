@@ -151,3 +151,11 @@ private let cols: [Column] = [
     let p = TagPrompt(key: k(1), groupInput: "Other", aliasInput: "", editingAlias: false, highlighted: 0)
     #expect(tagOptions(for: p, groupNames: ["a"]).first == .untag)
 }
+
+@Test func shiftEnterSwitchesAndReopensInNormalAndFilter() {
+    var s = OverlayState(columns: cols, groupNames: [], selecting: k(5))
+    #expect(s.handle(.shiftEnter) == .switchTo(k(5), reopen: true))
+    #expect(s.handle(.enter) == .switchTo(k(5), reopen: false))
+    _ = s.handle(.char("/")); for c in "sla" { _ = s.handle(.char(c)) }
+    #expect(s.handle(.shiftEnter) == .switchTo(k(5), reopen: true)); #expect(s.mode == .normal)
+}

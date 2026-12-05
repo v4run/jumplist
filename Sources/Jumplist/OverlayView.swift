@@ -299,7 +299,11 @@ private struct ModeLine: View {
           Text("\(n)").font(.system(size: 11, weight: .semibold, design: .monospaced))
             .foregroundStyle(accentLight)
         }
-        if showHints { hintText("⏎ switch · esc close · / filter · t tag · x untag · H L move · ? help") }
+        if showHints {
+          hintText(
+            (state.selectedKey.map { $0.windowID == nil } ?? false ? "⇧⏎ open window · " : "")
+              + "⏎ switch · esc close · / filter · t tag · x untag · H L move · ? help")
+        }
       }
     case .filter(let query):
       HStack(spacing: 6) {
@@ -430,7 +434,8 @@ private struct HelpSheet: View {
     ("⇥  ⇧⇥  ⌥⇥  ⌥⇧⇥", "next / previous item, across groups"),
   ]
   static let act: [Entry] = [
-    ("⏎  ⇧⏎", "switch to the window"),
+    ("⏎", "switch to the window"),
+    ("⇧⏎", "switch, and open a window if the app has none"),
     ("esc  ⌃[  ⌃C  q", "close (esc first cancels a count)"),
     ("/", "filter"),
     ("?", "this help"),
@@ -453,7 +458,7 @@ private struct HelpSheet: View {
     ("⌃W  ⌥⌫", "delete word"),
     ("⌃H  ⌫", "delete character"),
     ("⌃U", "clear the field"),
-    ("⏎", "apply (filter: switch)"),
+    ("⏎", "apply (filter: switch; ⇧⏎ also opens a window)"),
     ("⇧⏎", "tag: use the name as typed"),
     ("esc", "cancel"),
   ]
