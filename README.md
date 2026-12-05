@@ -161,6 +161,10 @@ login item that points into it breaks.
   created. Jumplist retries every 2 s for about 30 s. After that, remove and re-add Jumplist in
   the Accessibility settings and relaunch it. This usually happens after the signing identity
   changes.
+- **"Accessibility: Not granted" when you run the binary from a terminal.** Running
+  `build/Jumplist.app/Contents/MacOS/Jumplist` directly makes macOS check Accessibility against
+  the terminal app, not Jumplist. Always launch with `open build/Jumplist.app` or
+  `scripts/run.sh`.
 - **The menu says "Accessibility: Not granted" after you enabled it.** Run
   `tccutil reset Accessibility local.jumplist.Jumplist`, then grant Accessibility to Jumplist
   again and relaunch.
