@@ -124,6 +124,23 @@ private let mcols = [col("api", [k(1), k(2)], number: 1), col("web", [k(3)], num
   #expect(overlayKey(keyCode: 2, characters: "d", control: true) == .ctrlD)
 }
 
+@Test func ctrlDOnOwnGroupThenEnterDoesNotRecreateIt() {
+  var s = OverlayState(columns: mcols, groupNames: ["api", "web"], selecting: k(1))
+  _ = s.handle(.char("t"))
+  #expect(s.handle(.ctrlD) == .deleteGroup("api"))
+  guard case .tag(let p) = s.mode else { Issue.record("left tag mode"); return }
+  #expect(p.groupInput == ""); #expect(p.groupSelected == false); #expect(p.highlighted == 0)
+  #expect(s.handle(.enter) == .untag(k(1)))
+}
+
+@Test func ctrlDClampsHighlightToRemainingOptions() {
+  var s = OverlayState(columns: mcols, groupNames: ["api", "web"], selecting: k(5))
+  _ = s.handle(.char("t")); _ = s.handle(.ctrlN); _ = s.handle(.ctrlN)  // untag, api, [web]
+  #expect(s.handle(.ctrlD) == .deleteGroup("web"))
+  guard case .tag(let p) = s.mode else { Issue.record("left tag mode"); return }
+  #expect(p.highlighted == 1)
+}
+
 @Test func shiftAndDeleteKeysEmitEffects() {
   var s = OverlayState(columns: mcols, groupNames: ["api", "web"], selecting: k(3))
   #expect(s.handle(.char("<")) == .shiftGroup("web", delta: -1))

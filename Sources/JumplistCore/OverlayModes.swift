@@ -252,6 +252,15 @@ extension OverlayState {
             // Deletes the highlighted existing group; the prompt stays open.
             guard !options.isEmpty else { break }
             if case .existing(let name) = options[min(max(p.highlighted, 0), options.count - 1)] {
+                // The group is going away: don't leave its name in the field (Enter would
+                // re-create it), and keep the highlight inside the shrunken option list.
+                groupNames.removeAll { $0 == name }
+                if p.groupInput.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(name) == .orderedSame {
+                    p.groupInput = ""
+                    p.groupSelected = false
+                }
+                let remaining = tagOptions(for: p, groupNames: groupNames).count
+                p.highlighted = min(max(p.highlighted, 0), max(remaining - 1, 0))
                 mode = .tag(p)
                 return .deleteGroup(name)
             }
