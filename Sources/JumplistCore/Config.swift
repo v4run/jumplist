@@ -200,6 +200,7 @@ public func parseConfig(_ text: String) -> (config: Config, warnings: [String]) 
   var config = Config.defaults
   var warnings: [String] = []
   var section = ""
+  var seenKeys: Set<String> = []
   let lines = text.components(separatedBy: "\n")
   var index = 0
   while index < lines.count {
@@ -216,6 +217,9 @@ public func parseConfig(_ text: String) -> (config: Config, warnings: [String]) 
     guard let (key, value) = splitAssignment(line) else {
       warnings.append("line \(lineNo): cannot parse '\(line)'")
       continue
+    }
+    if !seenKeys.insert("\(section)\u{0}\(key)").inserted {
+      warnings.append("line \(lineNo): duplicate key \(key)")
     }
     switch section {
     case "":
@@ -349,18 +353,23 @@ public func updatingSetting(in text: String, section: String, key: String, value
   var lines = text.components(separatedBy: "\n")
   var current = ""
   var sectionStart: Int?
-  var lastNonBlank: Int?
+  var sectionEnd = lines.count
+  var hitNextHeader = false
+  var lastMatch: Int?
   for (i, raw) in lines.enumerated() {
     let code = stripComment(raw).trimmingCharacters(in: .whitespaces)
     if isSectionHeader(code) {
-      if current == section, sectionStart != nil { break }
+      if current == section, sectionStart != nil { sectionEnd = i; hitNextHeader = true; break }
       current = String(code.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
-      if current == section { sectionStart = i; lastNonBlank = i }
+      if current == section { sectionStart = i }
       continue
     }
     guard current == section, sectionStart != nil else { continue }
-    if !raw.trimmingCharacters(in: .whitespaces).isEmpty { lastNonBlank = i }
-    guard let (k, _) = splitAssignment(code), k == key else { continue }
+    // The last match wins, as in `parseConfig`.
+    if let (k, _) = splitAssignment(code), k == key { lastMatch = i }
+  }
+  if let i = lastMatch {
+    let raw = lines[i]
     let stripped = stripComment(raw)
     let comment = String(raw.dropFirst(stripped.count))
     let gap = String(stripped.dropFirst(stripped.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression).count))
@@ -370,8 +379,15 @@ public func updatingSetting(in text: String, section: String, key: String, value
     lines[i] = String(raw[...eq]) + ws + value + gap + comment
     return lines.joined(separator: "\n")
   }
-  if let last = lastNonBlank {
-    lines.insert("\(key) = \(value)", at: last + 1)
+  if let start = sectionStart {
+    var end = sectionEnd
+    if hitNextHeader {
+      // Comment-only lines directly above the next header belong to that header.
+      while end - 1 > start, lines[end - 1].trimmingCharacters(in: .whitespaces).hasPrefix("#") { end -= 1 }
+    }
+    var at = end - 1
+    while at > start, lines[at].trimmingCharacters(in: .whitespaces).isEmpty { at -= 1 }
+    lines.insert("\(key) = \(value)", at: at + 1)
     return lines.joined(separator: "\n")
   }
   var out = text
@@ -379,11 +395,17 @@ public func updatingSetting(in text: String, section: String, key: String, value
   return out + (out.isEmpty ? "" : "\n") + "[\(section)]\n\(key) = \(value)\n"
 }
 
+/// Key codes of the common ⌘ system shortcuts (C V X Z A S W Q T N F P O H M, Tab, Space, `,`).
+private let reservedCmdKeyCodes: Set<UInt16> = [8, 9, 7, 6, 0, 1, 13, 12, 17, 45, 3, 35, 31, 4, 46, 48, 49, 43]
+
 /// Why `chord` cannot be bound to `action`, or nil when it is fine.
 public func chordProblem(_ chord: KeyChord, for action: HotkeyAction, in keys: [HotkeyAction: KeyChord]) -> String? {
   if chord.modifiers.isDisjoint(with: [.cmd, .alt, .ctrl]) { return "Add ⌘, ⌥ or ⌃" }
   if let other = HotkeyAction.allCases.first(where: { $0 != action && keys[$0] == chord }) {
     return "Already used by \(other.title)"
+  }
+  if chord.modifiers == [.cmd] || chord.modifiers == [.cmd, .shift], reservedCmdKeyCodes.contains(chord.keyCode) {
+    return "Reserved by macOS (\(displayString(chord)))"
   }
   return nil
 }

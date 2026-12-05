@@ -140,3 +140,33 @@ import Testing
     #expect(r.config.keys[action] == chord)
   }
 }
+
+// MARK: - final review fixes
+@Test func duplicateKeyWriteLandsOnEffectiveLine() {
+  let text = "[ui]\nkey_hints = true\nkey_hints = false\n"
+  let out = updatingSetting(in: text, section: "ui", key: "key_hints", value: "true")
+  #expect(out == "[ui]\nkey_hints = true\nkey_hints = true\n")
+  #expect(parseConfig(out).config.ui.keyHints == true)
+}
+@Test func duplicateKeyWarns() {
+  let r = parseConfig("[ui]\nkey_hints = true\nkey_hints = false\n")
+  #expect(r.warnings.contains("line 3: duplicate key key_hints"))
+  #expect(parseConfig("[ui]\nkey_hints = true\n[keys]\nlast = \"alt-`\"\n").warnings.isEmpty)
+}
+@Test func appendSkipsOrphanCommentAboveNextHeader() {
+  let out = updatingSetting(in: "[keys]\nx = 1\n\n# UI\n[ui]\n", section: "keys", key: "y", value: "2")
+  #expect(out == "[keys]\nx = 1\ny = 2\n\n# UI\n[ui]\n")
+}
+@Test func appendKeepsCommentsInsideSectionBody() {
+  let out = updatingSetting(in: "[keys]\nx = 1\n# note\ny = 2\n", section: "keys", key: "z", value: "3")
+  #expect(out == "[keys]\nx = 1\n# note\ny = 2\nz = 3\n")
+}
+@Test func reservedMacShortcutsRejected() {
+  let x = KeyChord(keyCode: 7, modifiers: [.cmd])
+  #expect(chordProblem(x, for: .overlay, in: [:]) == "Reserved by macOS (\(displayString(x)))")
+  #expect(chordProblem(KeyChord(keyCode: 6, modifiers: [.cmd, .shift]), for: .overlay, in: [:])?.hasPrefix("Reserved by macOS") == true)
+  #expect(chordProblem(KeyChord(keyCode: 48, modifiers: [.cmd]), for: .overlay, in: [:])?.hasPrefix("Reserved") == true)
+  #expect(chordProblem(KeyChord(keyCode: 43, modifiers: [.cmd]), for: .overlay, in: [:])?.hasPrefix("Reserved") == true)
+  #expect(chordProblem(KeyChord(keyCode: 7, modifiers: [.cmd, .alt]), for: .overlay, in: [:]) == nil)
+  #expect(chordProblem(KeyChord(keyCode: 38, modifiers: [.cmd]), for: .overlay, in: [:]) == nil)
+}
