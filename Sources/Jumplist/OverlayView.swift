@@ -201,6 +201,8 @@ private struct ModeLine: View {
       }
     case .tag(let prompt):
       TagLine(state: state, prompt: prompt, groupNames: groupNames)
+    case .help:
+      hintText("help — press ? or esc")
     case .rename(let prompt):
       HStack(spacing: 6) {
         modeBadge("RENAME")

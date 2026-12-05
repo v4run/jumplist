@@ -123,7 +123,7 @@ private let cols: [Column] = [
 
 @Test func ctrlWAndCtrlUEditTheActiveTagField() {
     var s = OverlayState(columns: cols, groupNames: ["a", "b"], selecting: k(4))
-    _ = s.handle(.char("t"))  // group "b", alias "staging"
+    _ = s.handle(.char("t")); _ = s.handle(.right)  // group "b" (deselected), alias "staging"
     for c in " two" { _ = s.handle(.char(c)) }
     _ = s.handle(.ctrlW)
     guard case .tag(let p) = s.mode else { Issue.record("not tag mode"); return }

@@ -19,6 +19,7 @@ public enum OverlayMode: Equatable, Sendable {
     case filter(query: String)
     case tag(TagPrompt)
     case rename(RenamePrompt)
+    case help
 }
 
 public struct OverlayState: Equatable, Sendable {
@@ -73,6 +74,12 @@ public struct OverlayState: Equatable, Sendable {
         case .filter(let q): return handleFilter(key, query: q)
         case .tag(let p): return handleTag(key, prompt: p)
         case .rename(let p): return handleRename(key, prompt: p)
+        case .help:
+            switch key {
+            case .escape, .char("?"), .char("q"): mode = .normal
+            default: break
+            }
+            return nil
         }
     }
 
@@ -117,12 +124,12 @@ public struct OverlayState: Equatable, Sendable {
         func reset(_ s: inout OverlayState) { s.count = nil }
 
         switch key {
-        case .enter:
+        case .enter, .shiftEnter:
             reset(&self)
             return selectedKey.map { .switchTo($0) }
         case .escape:
             reset(&self)
-            return .close
+            return (hadCount || wasG) ? nil : .close
         case .down, .ctrlN:
             reset(&self); moveRow(by: n); return nil
         case .up, .ctrlP:
@@ -131,13 +138,18 @@ public struct OverlayState: Equatable, Sendable {
             reset(&self); moveColumn(to: col + n); return nil
         case .left:
             reset(&self); moveColumn(to: col - n); return nil
-        case .backspace, .tab, .ctrlW, .ctrlU, .ctrlD:
+        case .tab:
+            reset(&self); moveFlat(by: 1, wrap: true); return nil
+        case .backtab:
+            reset(&self); moveFlat(by: -1, wrap: true); return nil
+        case .backspace, .ctrlW, .ctrlU, .ctrlD:
             reset(&self); return nil
         case .char(let ch):
             if wasG {
                 reset(&self)
                 if ch == "g" {
                     row = 0
+                    if hadCount { moveRow(by: n - 1) }
                 } else if ch == "o", let c = visibleColumns.firstIndex(where: \.isOther) {
                     moveColumn(to: c, row: 0)
                 } else if let d = ch.wholeNumberValue, ch.isASCII, (1...9).contains(d),
@@ -160,8 +172,11 @@ public struct OverlayState: Equatable, Sendable {
             case "k": moveRow(by: -n)
             case "l": moveColumn(to: col + n)
             case "h": moveColumn(to: col - n)
-            case "g": gPending = true
-            case "G": moveRow(by: Int.max / 2)
+            case "g": gPending = true; count = hadCount ? n : nil
+            case "G":
+                if hadCount { row = 0; moveRow(by: n - 1) } else { moveRow(by: Int.max / 2) }
+            case "q": return .close
+            case "?": mode = .help
             case "$": moveColumn(to: visibleColumns.count - 1, row: 0)
             case "x": return selectedKey.map { .untag($0) }
             case "L": return selectedKey.map { .moveGroup($0, delta: 1) }

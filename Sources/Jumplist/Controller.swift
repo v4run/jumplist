@@ -232,12 +232,13 @@ final class Controller {
   static func overlayKey(for event: CGEvent) -> OverlayKey? {
     let control = event.flags.contains(.maskControl)
     let option = event.flags.contains(.maskAlternate)
+    let shift = event.flags.contains(.maskShift)
     let ns = NSEvent(cgEvent: event)
     // With ⌃ held, `.characters` is a control code (⌃N → U+000E); with ⌥ still held after
     // ⌥⇥, it is the Option character (⌥J → ∆). Both ignore those modifiers but keep Shift.
     let characters = (control || option) ? ns?.charactersIgnoringModifiers : ns?.characters
     let code = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
-    return JumplistCore.overlayKey(keyCode: code, characters: characters, control: control, option: option)
+    return JumplistCore.overlayKey(keyCode: code, characters: characters, control: control, option: option, shift: shift)
   }
 
   nonisolated static func chord(from event: CGEvent) -> KeyChord {

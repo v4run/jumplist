@@ -45,7 +45,7 @@ private let cols = [col("a", [k(1), k(2), k(3)], number: 1), col("b", [k(4)], nu
     #expect(s.handle(.char("x")) == .untag(k(2)))
     #expect(s.handle(.char("L")) == .moveGroup(k(2), delta: 1)); #expect(s.handle(.char("H")) == .moveGroup(k(2), delta: -1))
     #expect(s.handle(.char("J")) == .reorder(k(2), delta: 1)); #expect(s.handle(.char("K")) == .reorder(k(2), delta: -1))
-    #expect(s.handle(.char("q")) == nil)
+    #expect(s.handle(.char("q")) == .close)
 }
 
 @Test func refreshFollowsPIDAcrossColumns() {

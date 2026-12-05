@@ -6,13 +6,17 @@ public struct TagPrompt: Equatable, Sendable {
     public var aliasInput: String
     public var editingAlias: Bool
     public var highlighted: Int
+    /// The prefilled group name is selected: typing replaces it, ⌫/⌃W/⌃U clear it.
+    public var groupSelected: Bool
 
-    public init(key: WindowKey, groupInput: String, aliasInput: String, editingAlias: Bool, highlighted: Int) {
+    public init(key: WindowKey, groupInput: String, aliasInput: String, editingAlias: Bool, highlighted: Int,
+                groupSelected: Bool = false) {
         self.key = key
         self.groupInput = groupInput
         self.aliasInput = aliasInput
         self.editingAlias = editingAlias
         self.highlighted = highlighted
+        self.groupSelected = groupSelected
     }
 }
 
@@ -66,10 +70,13 @@ public func tagOptions(for prompt: TagPrompt, groupNames: [String]) -> [TagOptio
     // An empty name (or "other") means no group: offer that first, so clearing the field and
     // pressing Enter untags, while ⌃N/↓ can still pick an existing group.
     var options = (input.isEmpty || lower == otherGroupName) ? [TagOption.untag] : []
+    let canCreate = !input.isEmpty && lower != otherGroupName
+        && !groupNames.contains(where: { $0.lowercased() == lower })
+    // With no prefix match (a typo, a new name), creating is the likely intent: rank it first.
+    let hasPrefix = groupNames.contains { $0.lowercased().hasPrefix(lower) }
+    if canCreate, !hasPrefix { options.append(.create(input)) }
     options += scored.map { TagOption.existing($0.name) }
-    if !input.isEmpty, lower != "other", !groupNames.contains(where: { $0.lowercased() == lower }) {
-        options.append(.create(input))
-    }
+    if canCreate, hasPrefix { options.append(.create(input)) }
     return options
 }
 
@@ -104,7 +111,7 @@ extension OverlayState {
         switch key {
         case .escape:
             leaveFilter()
-        case .enter:
+        case .enter, .shiftEnter:
             if let key = selectedKey { mode = .normal; return .switchTo(key) }
         case .backspace:
             if query.isEmpty { leaveFilter() } else { setQuery(String(query.dropLast())) }
@@ -114,7 +121,9 @@ extension OverlayState {
         case .up, .ctrlP: moveFlat(by: -1)
         case .right: moveColumn(to: col + 1)
         case .left: moveColumn(to: col - 1)
-        case .tab, .ctrlD: break
+        case .tab: moveFlat(by: 1, wrap: true)
+        case .backtab: moveFlat(by: -1, wrap: true)
+        case .ctrlD: break
         case .ctrlW, .ctrlU:
             if let q = edited(query, key) { setQuery(q) }
         }
@@ -158,12 +167,14 @@ extension OverlayState {
         }
     }
 
-    private mutating func moveFlat(by delta: Int) {
+    mutating func moveFlat(by delta: Int, wrap: Bool = false) {
         let cols = visibleColumns
         let flat = cols.enumerated().flatMap { c, column in column.items.indices.map { (c, $0) } }
         guard !flat.isEmpty else { return }
         let current = flat.firstIndex(where: { $0 == (col, row) }) ?? 0
-        let target = flat[min(max(current + delta, 0), flat.count - 1)]
+        let next = wrap ? ((current + delta) % flat.count + flat.count) % flat.count
+                        : min(max(current + delta, 0), flat.count - 1)
+        let target = flat[next]
         col = target.0
         row = target.1
     }
@@ -181,7 +192,8 @@ extension OverlayState {
         let column = columns.first { $0.items.contains { $0.key == key } }
         let alias = column?.items.first(where: { $0.key == key })?.alias ?? ""
         let group = (column?.isOther ?? true) ? "" : column!.name
-        mode = .tag(TagPrompt(key: key, groupInput: group, aliasInput: alias, editingAlias: false, highlighted: 0))
+        mode = .tag(TagPrompt(key: key, groupInput: group, aliasInput: alias, editingAlias: false, highlighted: 0,
+                              groupSelected: !group.isEmpty))
     }
 
     mutating func handleTag(_ key: OverlayKey, prompt: TagPrompt) -> OverlayEffect? {
@@ -204,21 +216,38 @@ extension OverlayState {
             let alias = p.aliasInput.trimmingCharacters(in: .whitespaces)
             mode = .normal
             return .tag(p.key, group: name, alias: alias.isEmpty ? nil : alias)
-        case .tab:
+        case .shiftEnter:
+            // The literal input, ignoring the highlighted suggestion.
+            let input = p.groupInput.trimmingCharacters(in: .whitespaces)
+            if input.isEmpty || input.lowercased() == otherGroupName {
+                mode = .normal
+                return .untag(p.key)
+            }
+            let name = groupNames.first { $0.lowercased() == input.lowercased() } ?? input
+            let alias = p.aliasInput.trimmingCharacters(in: .whitespaces)
+            mode = .normal
+            return .tag(p.key, group: name, alias: alias.isEmpty ? nil : alias)
+        case .tab, .backtab:
             p.editingAlias.toggle()
+            p.groupSelected = false
         case .backspace:
             if p.editingAlias { p.aliasInput = String(p.aliasInput.dropLast()) }
-            else { p.groupInput = String(p.groupInput.dropLast()); p.highlighted = 0 }
+            else { p.groupInput = p.groupSelected ? "" : String(p.groupInput.dropLast()); p.highlighted = 0 }
+            p.groupSelected = false
         case .char(let ch):
             if p.editingAlias { p.aliasInput.append(ch) }
-            else { p.groupInput.append(ch); p.highlighted = 0 }
+            else { p.groupInput = p.groupSelected ? String(ch) : p.groupInput + String(ch); p.highlighted = 0 }
+            p.groupSelected = false
         case .down, .ctrlN:
             p.highlighted = min(p.highlighted + 1, max(options.count - 1, 0))
+            p.groupSelected = false
         case .up, .ctrlP:
             p.highlighted = max(p.highlighted - 1, 0)
+            p.groupSelected = false
         case .ctrlW, .ctrlU:
             if p.editingAlias { p.aliasInput = edited(p.aliasInput, key) ?? p.aliasInput }
-            else { p.groupInput = edited(p.groupInput, key) ?? p.groupInput; p.highlighted = 0 }
+            else { p.groupInput = p.groupSelected ? "" : (edited(p.groupInput, key) ?? p.groupInput); p.highlighted = 0 }
+            p.groupSelected = false
         case .ctrlD:
             // Deletes the highlighted existing group; the prompt stays open.
             guard !options.isEmpty else { break }
@@ -226,7 +255,7 @@ extension OverlayState {
                 mode = .tag(p)
                 return .deleteGroup(name)
             }
-        case .left, .right: break
+        case .left, .right: p.groupSelected = false
         }
         mode = .tag(p)
         return nil
@@ -243,7 +272,7 @@ extension OverlayState {
         case .escape:
             mode = .normal
             return nil
-        case .enter:
+        case .enter, .shiftEnter:
             let name = p.input.trimmingCharacters(in: .whitespaces)
             if name == p.group {
                 mode = .normal
@@ -267,7 +296,7 @@ extension OverlayState {
             p.selected = false
         case .left, .right:
             p.selected = false
-        case .tab, .up, .down, .ctrlN, .ctrlP, .ctrlD: break
+        case .tab, .backtab, .up, .down, .ctrlN, .ctrlP, .ctrlD: break
         }
         mode = .rename(p)
         return nil
