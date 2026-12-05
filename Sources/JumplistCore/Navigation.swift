@@ -35,6 +35,12 @@ public struct History: Equatable, Sendable {
         lastUsedInGroup[group] = key
     }
 
+    /// Group `old` was renamed to `new`: its last-used item carries over.
+    public mutating func renameGroup(from old: String, to new: String) {
+        guard old != new, let key = lastUsedInGroup.removeValue(forKey: old) else { return }
+        lastUsedInGroup[new] = key
+    }
+
     public mutating func forget(_ key: WindowKey) {
         if current == key { current = nil }
         if previous == key { previous = nil }

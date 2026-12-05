@@ -40,11 +40,15 @@ public struct Column: Equatable, Sendable {
     public var name: String
     public var isOther: Bool
     public var items: [Item]
+    /// 1-based position of a named group in `groupNames` (stable while groups are hidden);
+    /// nil for `other`.
+    public var number: Int?
 
-    public init(name: String, isOther: Bool, items: [Item]) {
+    public init(name: String, isOther: Bool, items: [Item], number: Int? = nil) {
         self.name = name
         self.isOther = isOther
         self.items = items
+        self.number = number
     }
 }
 
@@ -93,8 +97,8 @@ public struct GroupStore: Equatable, Sendable {
         aliases = aliases.filter { tagged.contains($0.key) }
     }
 
-    /// Removes every group that has no members (listed or hidden-but-alive). Groups exist only
-    /// while they hold a window. Returns true if any group was removed.
+    /// Removes every group that has no members (listed or hidden-but-alive). Not used by the app:
+    /// empty groups persist (hidden) until deleted explicitly. Returns true if any group was removed.
     @discardableResult
     public mutating func dropEmptyGroups() -> Bool {
         let kept = groupNames.filter { members[$0]?.isEmpty == false }
@@ -102,6 +106,38 @@ public struct GroupStore: Equatable, Sendable {
         groupNames = kept
         members = members.filter { kept.contains($0.key) }
         return true
+    }
+
+    /// Renames `old` to `new` (trimmed), keeping its members, aliases and position. Fails on an
+    /// unknown group, an empty name, `other`, or a name used by a different group; a change of
+    /// case only is allowed.
+    @discardableResult
+    public mutating func renameGroup(_ old: String, to new: String) -> Bool {
+        guard let from = canonical(old), let i = groupNames.firstIndex(of: from) else { return false }
+        let name = new.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty || name.caseInsensitiveCompare(otherGroupName) == .orderedSame { return false }
+        if let clash = canonical(name), clash != from { return false }
+        if name == from { return true }
+        groupNames[i] = name
+        members[name] = members.removeValue(forKey: from)
+        return true
+    }
+
+    /// Moves group `name` by `delta` positions in `groupNames`, clamped to the ends.
+    public mutating func moveGroupName(_ name: String, by delta: Int) {
+        guard let n = canonical(name), let i = groupNames.firstIndex(of: n) else { return }
+        let j = min(max(i + delta, 0), groupNames.count - 1)
+        if i == j { return }
+        groupNames.remove(at: i)
+        groupNames.insert(n, at: j)
+    }
+
+    /// Deletes group `name`: its members go to `other` and lose their aliases.
+    public mutating func deleteGroup(_ name: String) {
+        guard let n = canonical(name) else { return }
+        for key in members[n] ?? [] { aliases[key] = nil }
+        members[n] = nil
+        groupNames.removeAll { $0 == n }
     }
 
     private mutating func removeMembership(_ key: WindowKey) {
@@ -231,10 +267,10 @@ public struct GroupStore: Equatable, Sendable {
 
         var cols: [Column] = []
         var tagged = Set<WindowKey>()
-        for name in groupNames {
+        for (index, name) in groupNames.enumerated() {
             let items = (members[name] ?? []).compactMap { byKey[$0] }.map(item)
             tagged.formUnion(members[name] ?? [])
-            if !items.isEmpty { cols.append(Column(name: name, isOther: false, items: items)) }
+            if !items.isEmpty { cols.append(Column(name: name, isOther: false, items: items, number: index + 1)) }
         }
         let others = instances.filter { !tagged.contains($0.key) }.sorted(by: before).map(item)
         if !others.isEmpty { cols.append(Column(name: otherGroupName, isOther: true, items: others)) }

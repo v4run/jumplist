@@ -1,7 +1,7 @@
 import Testing
 @testable import JumplistCore
 
-private let cols = [col("a", [k(1), k(2), k(3)]), col("b", [k(4)]), col("other", [k(5), k(6)], other: true)]
+private let cols = [col("a", [k(1), k(2), k(3)], number: 1), col("b", [k(4)], number: 2), col("other", [k(5), k(6)], other: true)]
 
 @Test func opensOnFrontmost() {
     let s = OverlayState(columns: cols, groupNames: ["a", "b"], selecting: k(4))

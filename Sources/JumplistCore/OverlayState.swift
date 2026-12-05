@@ -7,12 +7,18 @@ public enum OverlayEffect: Equatable, Sendable {
     case untag(WindowKey)
     case moveGroup(WindowKey, delta: Int)
     case reorder(WindowKey, delta: Int)
+    case renameGroup(from: String, to: String)
+    /// Moves a group's position in `groupNames` (its column and number).
+    case shiftGroup(String, delta: Int)
+    case deleteGroup(String)
+    case undo
 }
 
 public enum OverlayMode: Equatable, Sendable {
     case normal
     case filter(query: String)
     case tag(TagPrompt)
+    case rename(RenamePrompt)
 }
 
 public struct OverlayState: Equatable, Sendable {
@@ -54,11 +60,19 @@ public struct OverlayState: Equatable, Sendable {
 
     public var pendingCount: Int? { count }
 
+    /// The named group of the current column; nil on `other` or with no columns.
+    var currentGroup: String? {
+        let cols = visibleColumns
+        guard cols.indices.contains(col), !cols[col].isOther else { return nil }
+        return cols[col].name
+    }
+
     public mutating func handle(_ key: OverlayKey) -> OverlayEffect? {
         switch mode {
         case .normal: return handleNormal(key)
         case .filter(let q): return handleFilter(key, query: q)
         case .tag(let p): return handleTag(key, prompt: p)
+        case .rename(let p): return handleRename(key, prompt: p)
         }
     }
 
@@ -117,15 +131,18 @@ public struct OverlayState: Equatable, Sendable {
             reset(&self); moveColumn(to: col + n); return nil
         case .left:
             reset(&self); moveColumn(to: col - n); return nil
-        case .backspace, .tab, .ctrlW, .ctrlU:
+        case .backspace, .tab, .ctrlW, .ctrlU, .ctrlD:
             reset(&self); return nil
         case .char(let ch):
             if wasG {
                 reset(&self)
                 if ch == "g" {
                     row = 0
-                } else if let d = ch.wholeNumberValue, (1...9).contains(d), d <= visibleColumns.count {
-                    moveColumn(to: d - 1, row: 0)
+                } else if ch == "o", let c = visibleColumns.firstIndex(where: \.isOther) {
+                    moveColumn(to: c, row: 0)
+                } else if let d = ch.wholeNumberValue, ch.isASCII, (1...9).contains(d),
+                          let c = visibleColumns.firstIndex(where: { $0.number == d }) {
+                    moveColumn(to: c, row: 0)
                 }
                 return nil
             }
@@ -153,6 +170,11 @@ public struct OverlayState: Equatable, Sendable {
             case "K": return selectedKey.map { .reorder($0, delta: -1) }
             case "/": mode = .filter(query: "")
             case "t": beginTag()
+            case "R": beginRename()
+            case "<": return currentGroup.map { .shiftGroup($0, delta: -1) }
+            case ">": return currentGroup.map { .shiftGroup($0, delta: 1) }
+            case "D": return currentGroup.map { .deleteGroup($0) }
+            case "u": return .undo
             default: break
             }
             return nil

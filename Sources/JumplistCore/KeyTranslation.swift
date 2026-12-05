@@ -4,6 +4,8 @@ public enum OverlayKey: Equatable, Sendable {
     case char(Character), enter, escape, backspace, tab, up, down, left, right, ctrlN, ctrlP
     /// Text fields: delete the previous word / clear the field.
     case ctrlW, ctrlU
+    /// Tag list: delete the highlighted group.
+    case ctrlD
 }
 
 public func overlayKey(keyCode: UInt16, characters: String?, control: Bool, option: Bool = false) -> OverlayKey? {
@@ -25,6 +27,7 @@ public func overlayKey(keyCode: UInt16, characters: String?, control: Bool, opti
         case "p": return .ctrlP
         case "w": return .ctrlW
         case "u": return .ctrlU
+        case "d": return .ctrlD
         case "h": return .backspace
         default: return nil
         }

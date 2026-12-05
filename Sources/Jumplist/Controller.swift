@@ -32,6 +32,8 @@ final class Controller {
   let configFile: ConfigFile
   var store: GroupStore
   var history = History()
+  /// Past stores, pushed before each overlay effect that changed the store; `u` pops one.
+  private var undoStack = UndoStack<GroupStore>()
   /// The focused key whose anchor is `history.current`: lets a later snapshot replace a
   /// stand-in anchor with the window itself once it is listed.
   private var anchoredFocus: WindowKey?
@@ -107,7 +109,6 @@ final class Controller {
 
   func apply(config: Config) {
     store.setGroupNames(config.groups)
-    syncGroups()
     var map: [KeyChord: HotkeyAction] = [:]
     for (action, chord) in config.keys { map[chord] = action }
     let snapshot = map
@@ -147,7 +148,6 @@ final class Controller {
     // Tags survive while the WindowServer still lists the window, even if it's briefly unlisted.
     let alive = tracker.aliveKeys
     store.prune(keeping: keys, alive: alive)
-    syncGroups()
     let cols = columns()
     if let f = tracker.focusedKey {
       if f != anchoredFocus {
@@ -358,6 +358,7 @@ final class Controller {
 
   private func apply(_ effect: OverlayEffect) {
     let present = Set(tracker.instances.map(\.key))
+    let before = store
     switch effect {
     case .close:
       hideOverlay()
@@ -367,29 +368,34 @@ final class Controller {
       switchTo(key)
       return
     case .tag(let key, let group, let alias):
-      if present.contains(key), store.tag(key, into: group, alias: alias) {
-        configFile.writeGroups(names: store.groupNames)
-      }
-      syncGroups()
+      if present.contains(key) { store.tag(key, into: group, alias: alias) }
       regrouped(key)
     case .untag(let key):
       if present.contains(key) { store.untag(key) }
-      syncGroups()
       regrouped(key)
     case .moveGroup(let key, let delta):
       if present.contains(key) { store.moveToAdjacentGroup(key, delta: delta) }
-      syncGroups()
       regrouped(key)
     case .reorder(let key, let delta):
       if present.contains(key) { store.reorder(key, delta: delta) }
+    case .renameGroup(let from, let to):
+      if store.renameGroup(from, to: to) {
+        history.renameGroup(from: from, to: to.trimmingCharacters(in: .whitespacesAndNewlines))
+      }
+    case .shiftGroup(let name, let delta):
+      store.moveGroupName(name, by: delta)
+    case .deleteGroup(let name):
+      store.deleteGroup(name)
+    case .undo:
+      guard var previous = undoStack.pop() else { return }
+      // Windows closed since are dropped; undo never brings back a gone window.
+      previous.prune(keeping: tracker.instances.map(\.key), alive: tracker.aliveKeys)
+      store = previous
     }
+    if effect != .undo, store != before { undoStack.push(before) }
+    // Every change to the group list (create, rename, reorder, delete, undo) is written back.
+    if store.groupNames != before.groupNames { configFile.writeGroups(names: store.groupNames) }
     refreshOverlay()
-  }
-
-  /// Groups exist only while they hold a window: drops empty ones and writes the shorter list to
-  /// the config file.
-  private func syncGroups() {
-    if store.dropEmptyGroups() { configFile.writeGroups(names: store.groupNames) }
   }
 
   /// The current item may have changed group: it becomes that group's last-used item.

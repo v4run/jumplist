@@ -8,7 +8,8 @@ func inst(_ pid: Int32, _ name: String, window: UInt32? = nil, launched t: Doubl
              launchDate: t.map { Date(timeIntervalSince1970: $0) }, windowTitle: title)
 }
 
-func col(_ name: String, _ keys: [WindowKey], other: Bool = false) -> Column {
+func col(_ name: String, _ keys: [WindowKey], other: Bool = false, number: Int? = nil) -> Column {
     Column(name: name, isOther: other,
-           items: keys.map { Item(key: $0, title: "App\($0.pid)", subtitle: nil, alias: nil) })
+           items: keys.map { Item(key: $0, title: "App\($0.pid)", subtitle: nil, alias: nil) },
+           number: number)
 }

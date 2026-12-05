@@ -201,6 +201,17 @@ private struct ModeLine: View {
       }
     case .tag(let prompt):
       TagLine(state: state, prompt: prompt, groupNames: groupNames)
+    case .rename(let prompt):
+      HStack(spacing: 6) {
+        modeBadge("RENAME")
+        Text(prompt.group).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+        Text("→ " + prompt.input + "▏")
+          .font(.system(size: 12, design: .monospaced))
+          .foregroundStyle(Color.white)
+          .background(prompt.selected ? accent.opacity(0.35) : Color.clear)
+        Spacer(minLength: 12)
+        hintText("⏎ rename · esc cancel")
+      }
     }
   }
 }

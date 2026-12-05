@@ -16,6 +16,20 @@ public struct TagPrompt: Equatable, Sendable {
     }
 }
 
+public struct RenamePrompt: Equatable, Sendable {
+    /// The group being renamed.
+    public var group: String
+    public var input: String
+    /// The prefilled name is selected: typing replaces it, ⌫/⌃W/⌃U clear it.
+    public var selected: Bool
+
+    public init(group: String, input: String, selected: Bool) {
+        self.group = group
+        self.input = input
+        self.selected = selected
+    }
+}
+
 public enum TagOption: Equatable, Sendable {
     /// Remove the item's group (it goes to "other").
     case untag
@@ -79,7 +93,8 @@ extension OverlayState {
                 }
             }
             if !items.isEmpty {
-                result.append((Column(name: column.name, isOther: column.isOther, items: items), scores))
+                result.append((Column(name: column.name, isOther: column.isOther, items: items,
+                                      number: column.number), scores))
             }
         }
         return result
@@ -99,7 +114,7 @@ extension OverlayState {
         case .up, .ctrlP: moveFlat(by: -1)
         case .right: moveColumn(to: col + 1)
         case .left: moveColumn(to: col - 1)
-        case .tab: break
+        case .tab, .ctrlD: break
         case .ctrlW, .ctrlU:
             if let q = edited(query, key) { setQuery(q) }
         }
@@ -204,9 +219,57 @@ extension OverlayState {
         case .ctrlW, .ctrlU:
             if p.editingAlias { p.aliasInput = edited(p.aliasInput, key) ?? p.aliasInput }
             else { p.groupInput = edited(p.groupInput, key) ?? p.groupInput; p.highlighted = 0 }
+        case .ctrlD:
+            // Deletes the highlighted existing group; the prompt stays open.
+            guard !options.isEmpty else { break }
+            if case .existing(let name) = options[min(max(p.highlighted, 0), options.count - 1)] {
+                mode = .tag(p)
+                return .deleteGroup(name)
+            }
         case .left, .right: break
         }
         mode = .tag(p)
+        return nil
+    }
+
+    mutating func beginRename() {
+        guard let group = currentGroup else { return }
+        mode = .rename(RenamePrompt(group: group, input: group, selected: true))
+    }
+
+    mutating func handleRename(_ key: OverlayKey, prompt: RenamePrompt) -> OverlayEffect? {
+        var p = prompt
+        switch key {
+        case .escape:
+            mode = .normal
+            return nil
+        case .enter:
+            let name = p.input.trimmingCharacters(in: .whitespaces)
+            if name == p.group {
+                mode = .normal
+                return nil
+            }
+            // Invalid names keep the prompt open.
+            if name.isEmpty || name.caseInsensitiveCompare(otherGroupName) == .orderedSame { return nil }
+            if groupNames.contains(where: { $0 != p.group && $0.caseInsensitiveCompare(name) == .orderedSame }) {
+                return nil
+            }
+            mode = .normal
+            return .renameGroup(from: p.group, to: name)
+        case .char(let ch):
+            p.input = p.selected ? String(ch) : p.input + String(ch)
+            p.selected = false
+        case .backspace:
+            p.input = p.selected ? "" : String(p.input.dropLast())
+            p.selected = false
+        case .ctrlW, .ctrlU:
+            p.input = p.selected ? "" : (edited(p.input, key) ?? p.input)
+            p.selected = false
+        case .left, .right:
+            p.selected = false
+        case .tab, .up, .down, .ctrlN, .ctrlP, .ctrlD: break
+        }
+        mode = .rename(p)
         return nil
     }
 }
