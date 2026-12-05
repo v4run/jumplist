@@ -27,6 +27,8 @@ final class OverlayPanel {
   private var screen: NSScreen?
   /// First column shown when the columns don't all fit; reset on each `show`.
   private var firstColumn = 0
+  /// `[ui] key_hints`: false drops the hint line and first-run banner (and their height reserve).
+  var showHints = true
 
   var isVisible: Bool { panel.isVisible }
 
@@ -84,9 +86,9 @@ final class OverlayPanel {
     // the tag prompt (field row, completions, hint) roughly 150 more.
     let cap = (visible.height * 0.8).rounded(.down)
     var reserve: CGFloat = 130
-    if case .tag = state.mode { reserve += 150 }
+    if case .tag = state.mode { reserve += showHints ? 150 : 130 }  // the hint line is ~20 pt
     let columns = state.visibleColumns
-    if !columns.isEmpty, !columns.contains(where: { !$0.isOther }) { reserve += 40 }  // first-run hint
+    if showHints, !columns.isEmpty, !columns.contains(where: { !$0.isOther }) { reserve += 40 }  // first-run hint
     // Columns share 90% of the screen width (each 180...280 pt); past that a window of them is
     // shown around the current column.
     let n = CGFloat(max(columns.count, 1))
@@ -110,6 +112,7 @@ final class OverlayPanel {
     }
     if model.columnWindow != nil { reserve += 26 }  // "n more" row
     model.maxListHeight = max(cap - reserve, 3 * OverlayMetrics.rowHeight)
+    model.showHints = showHints
     model.state = state
     model.groupNames = groupNames
     AppIcons.prune(keeping: Set(state.visibleColumns.flatMap { $0.items.map(\.key.pid) }))

@@ -18,6 +18,8 @@ final class OverlayModel {
   /// When the columns don't all fit in 90% of the screen width: the indices shown (the rest are
   /// summarised as "n more" at the edges).
   var columnWindow: Range<Int>?
+  /// `[ui] key_hints`: false hides the bottom hint line in every mode and the first-run banner.
+  var showHints = true
 
   init(state: OverlayState, groupNames: [String], maxListHeight: CGFloat = 520) {
     self.state = state
@@ -72,7 +74,7 @@ struct OverlayView: View {
       if case .help = state.mode {
         HelpSheet()
       } else {
-        if showFirstRunHint(columns, state.mode) {
+        if model.showHints, showFirstRunHint(columns, state.mode) {
           HStack(spacing: 6) {
             Image(systemName: "lightbulb").foregroundStyle(accentLight)
             Text("Press ") + Text("t").fontWeight(.bold).foregroundColor(.white)
@@ -102,7 +104,7 @@ struct OverlayView: View {
           columnStack(columns, state, window: columns.indices)
         }
       }
-      ModeLine(state: state, groupNames: model.groupNames)
+      ModeLine(state: state, groupNames: model.groupNames, showHints: model.showHints)
     }
     .padding(OverlayMetrics.panelPadding)
     .background(
@@ -286,6 +288,7 @@ private struct RowView: View {
 private struct ModeLine: View {
   let state: OverlayState
   let groupNames: [String]
+  let showHints: Bool
 
   var body: some View {
     switch state.mode {
@@ -296,7 +299,7 @@ private struct ModeLine: View {
           Text("\(n)").font(.system(size: 11, weight: .semibold, design: .monospaced))
             .foregroundStyle(accentLight)
         }
-        hintText("⏎ switch · esc close · / filter · t tag · x untag · H L move · ? help")
+        if showHints { hintText("⏎ switch · esc close · / filter · t tag · x untag · H L move · ? help") }
       }
     case .filter(let query):
       HStack(spacing: 6) {
@@ -305,14 +308,14 @@ private struct ModeLine: View {
           .font(.system(size: 12, design: .monospaced))
           .foregroundStyle(Color.white)
         Spacer(minLength: 12)
-        hintText("↑ ↓ ⇥ item · ← → group · ⏎ switch · esc back")
+        if showHints { hintText("↑ ↓ ⇥ item · ← → group · ⏎ switch · esc back") }
       }
     case .tag(let prompt):
-      TagLine(state: state, prompt: prompt, groupNames: groupNames)
+      TagLine(state: state, prompt: prompt, groupNames: groupNames, showHints: showHints)
     case .help:
       HStack(spacing: 6) {
         modeBadge("HELP")
-        hintText("? q or esc close help")
+        if showHints { hintText("? q or esc close help") }
       }
     case .rename(let prompt):
       HStack(spacing: 8) {
@@ -320,7 +323,7 @@ private struct ModeLine: View {
         Text(prompt.group).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.white)
         promptField("group", prompt.input, active: true, selected: prompt.selected)
         Spacer(minLength: 12)
-        hintText("⏎ rename · esc cancel")
+        if showHints { hintText("⏎ rename · esc cancel") }
       }
     }
   }
@@ -330,6 +333,7 @@ private struct TagLine: View {
   let state: OverlayState
   let prompt: TagPrompt
   let groupNames: [String]
+  let showHints: Bool
 
   var body: some View {
     let options = tagOptions(for: prompt, groupNames: groupNames)
@@ -362,7 +366,9 @@ private struct TagLine: View {
           }
         }
       }
-      hintText("⇥ group/alias · ↑ ↓ choose · ⌃D delete group · ⏎ apply · ⇧⏎ as typed · esc cancel")
+      if showHints {
+        hintText("⇥ group/alias · ↑ ↓ choose · ⌃D delete group · ⏎ apply · ⇧⏎ as typed · esc cancel")
+      }
     }
   }
 

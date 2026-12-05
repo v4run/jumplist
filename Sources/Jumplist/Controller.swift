@@ -13,6 +13,9 @@ struct TapState: Sendable {
   /// True while the key press that opened the overlay may still be held: its auto-repeats are
   /// swallowed (holding the chord to open must not start stepping). Cleared by any fresh keyDown.
   var openingPressHeld = false
+  /// While set (e.g. the Settings window is recording a chord), the tap matches nothing and
+  /// passes every event through.
+  var paused = false
 }
 
 /// What the tap callback decided for one keyDown.
@@ -55,6 +58,10 @@ final class Controller {
   private var tapRetries = 0
   /// False while the event tap could not be created; global hotkeys do nothing then.
   private(set) var hotkeysAvailable = false
+  /// `[ui]` settings from the last applied config.
+  private var ui = UISettings.defaults
+  /// True while the Settings window is key: global hotkeys are ignored then.
+  var isSettingsKey: () -> Bool = { false }
   /// Called on main when `hotkeysAvailable` changes.
   var onHotkeysAvailabilityChange: (() -> Void)?
   private let log = Logger(subsystem: "local.jumplist.Jumplist", category: "controller")
@@ -120,7 +127,28 @@ final class Controller {
     for (action, chord) in config.keys { map[chord] = action }
     let snapshot = map
     tapState.withLock { $0.chords = snapshot }
+    ui = config.ui
+    if !ui.switchPopup { hud.hide() }
+    panel.showHints = ui.keyHints
     refreshOverlay()
+  }
+
+  /// Pauses (or resumes) global hotkeys: while paused the tap passes every event through. An
+  /// overlay that is somehow open is closed, since it would no longer receive keys.
+  func setHotkeysPaused(_ paused: Bool) {
+    tapState.withLock { $0.paused = paused }
+    if paused, overlay != nil { hideOverlay() }
+  }
+
+  /// The frame that picks the overlay/HUD screen: nil (the mouse's screen) with
+  /// `overlay_screen = "mouse"`.
+  private func screenFrame(of key: WindowKey?) -> CGRect? {
+    ui.overlayScreen == .mouse ? nil : tracker.currentFrame(of: key)
+  }
+
+  private func showHud(_ message: HudMessage, near key: WindowKey?) {
+    guard ui.switchPopup else { return }
+    hud.show(message, frame: screenFrame(of: key))
   }
 
   /// Columns for the overlay and hotkeys, from the tracker's cached snapshot (no AX).
@@ -194,6 +222,7 @@ final class Controller {
       let chord = chord(from: event)
       let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
       let decision: TapDecision = state.withLock { s in
+        if s.paused { return .pass }
         let action = s.chords[chord]
         if s.overlayVisible {
           if !isRepeat {
@@ -269,6 +298,11 @@ final class Controller {
   }
 
   func perform(_ action: HotkeyAction, since start: ContinuousClock.Instant = .now) {
+    if isSettingsKey() {
+      // The tap claimed the keyboard for the overlay chord; give it back.
+      if action == .overlay, overlay == nil { tapState.withLock { $0.overlayVisible = false } }
+      return
+    }
     let target: WindowKey?
     switch action {
     case .overlay:
@@ -292,12 +326,12 @@ final class Controller {
     guard overlay == nil else { return }
     if let target {
       if switchTo(target) {
-        hud.show(message, frame: tracker.currentFrame(of: target))
+        showHud(message, near: target)
       } else {
-        hud.show(hudWindowClosed, frame: tracker.currentFrame(of: tracker.focusedKey))
+        showHud(hudWindowClosed, near: tracker.focusedKey)
       }
     } else {
-      hud.show(message, frame: tracker.currentFrame(of: tracker.focusedKey))
+      showHud(message, near: tracker.focusedKey)
     }
   }
 
@@ -332,6 +366,10 @@ final class Controller {
 
   private func openOverlay(since start: ContinuousClock.Instant) {
     guard overlay == nil else { return }  // already open: ignore the hotkey
+    guard !isSettingsKey() else {
+      tapState.withLock { $0.overlayVisible = false }
+      return
+    }
     hud.hide()
     let cols = columns()
     let state = OverlayState(columns: cols, groupNames: store.groupNames, selecting: focusAnchor(cols))
@@ -339,7 +377,7 @@ final class Controller {
     tapState.withLock { $0.overlayVisible = true }
     panel.show(
       state, groupNames: store.groupNames, focusedKey: tracker.focusedKey,
-      focusedFrame: tracker.currentFrame(of: tracker.focusedKey))
+      focusedFrame: screenFrame(of: tracker.focusedKey))
     installMouseMonitor()
     let elapsed = (ContinuousClock.now - start).components
     let ms = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15

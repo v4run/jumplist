@@ -127,4 +127,26 @@ final class ConfigFile {
     config = parsed.config
     warnings = parsed.warnings
   }
+
+  /// Sets `key = value` (`value` is already TOML-formatted) in `[section]`, suppressing the
+  /// self-triggered reload, then applies the result in memory and notifies listeners (the
+  /// suppressed file-watch reload would otherwise never deliver it).
+  func writeSetting(section: String, key: String, value: String) {
+    guard let text = readText() else {
+      log.error("writeSetting skipped: config unreadable; leaving file untouched")
+      return
+    }
+    let updated = updatingSetting(in: text, section: section, key: key, value: value)
+    suppressUntil = Date().addingTimeInterval(0.6)
+    do {
+      try updated.write(to: Self.url, atomically: true, encoding: .utf8)
+    } catch {
+      log.error("Failed to write config: \(error.localizedDescription)")
+      return
+    }
+    let parsed = parseConfig(updated)
+    config = parsed.config
+    warnings = parsed.warnings
+    onChange?(config)
+  }
 }

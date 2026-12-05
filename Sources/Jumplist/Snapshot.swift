@@ -6,7 +6,7 @@ import SwiftUI
 /// Debug-only: `JUMPLIST_SNAPSHOT=/path/out.png` renders the overlay with fake windows into
 /// `out.png` (numbers skip a hidden empty group; one row per flag; focus mark), `out-filter.png`,
 /// `out-tag.png` (selected prefill), `out-rename.png`, `out-help.png`, `out-empty.png` (no named
-/// groups: first-run hint) `out-wide.png` (8 groups: horizontal scroll), `out-hud.png` and `out-hud-none.png`, then exits.
+/// groups: first-run hint) `out-wide.png` (8 groups: horizontal scroll), `out-nohints.png` (`key_hints = false`), `out-hud.png` and `out-hud-none.png`, then exits.
 @MainActor
 enum Snapshot {
   static func runIfRequested() {
@@ -104,6 +104,9 @@ enum Snapshot {
     shot(help, groups, "help")
     shot(empty, [], "empty")
     shot(wide, wideStore.groupNames, "wide")
+    panel.showHints = false
+    shot(normal, groups, "nohints")
+    panel.showHints = true
     panel.hide()
     let hud = HudPanel()
     func hudShot(_ message: HudMessage, _ suffix: String) {
