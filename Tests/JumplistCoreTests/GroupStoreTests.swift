@@ -29,6 +29,14 @@ import Foundation
   #expect(s.columns(for: [inst(1, "A"), inst(2, "B")]).map { $0.items.map(\.key) } == [[k(2), k(1)]])
   #expect(s.alias(of: k(1)) == "x")
 }
+@Test func moveAdjacentSkipsHiddenGroupsWhenVisibleGiven() {
+  var s = GroupStore(groupNames: ["api", "web", "comms"]); s.tag(k(1), into: "api", alias: nil)
+  let shown: Set<String> = ["api", "comms"]  // web is empty/hidden
+  s.moveToAdjacentGroup(k(1), delta: 1, visible: shown); #expect(s.group(of: k(1)) == "comms")
+  s.moveToAdjacentGroup(k(1), delta: 1, visible: shown); #expect(s.group(of: k(1)) == nil)  // past last visible → other
+  s.moveToAdjacentGroup(k(1), delta: -1, visible: shown); #expect(s.group(of: k(1)) == "comms")
+  s.moveToAdjacentGroup(k(1), delta: -1, visible: shown); #expect(s.group(of: k(1)) == "api")
+}
 @Test func moveAdjacentIncludingHiddenGroupsAndOther() {
   var s = GroupStore(groupNames: ["a", "b", "c"]); s.tag(k(1), into: "a", alias: nil)
   s.moveToAdjacentGroup(k(1), delta: 1); #expect(s.group(of: k(1)) == "b")   // b was empty/hidden
@@ -169,27 +177,20 @@ import Foundation
     #expect(s.group(of: k(7)) == nil)
 }
 
-@Test func dropEmptyGroupsRemovesOnlyGroupsWithoutMembers() {
-  var s = GroupStore(groupNames: ["api", "web", "comms"])
-  s.tag(k(1, 10), into: "web", alias: nil)
-  #expect(s.dropEmptyGroups() == true)
-  #expect(s.groupNames == ["web"])
-  #expect(s.dropEmptyGroups() == false)
-}
-
-@Test func groupDisappearsWhenLastWindowLeaves() {
+@Test func emptiedGroupIsHiddenButKept() {
   var s = GroupStore(groupNames: ["api", "web"])
   s.tag(k(1, 10), into: "api", alias: nil); s.tag(k(2, 20), into: "web", alias: nil)
-  s.untag(k(1, 10)); s.dropEmptyGroups()
-  #expect(s.groupNames == ["web"])
-  s.prune(keeping: [k(1, 10)]); s.dropEmptyGroups()
-  #expect(s.groupNames == [])
+  s.untag(k(1, 10))
+  #expect(s.groupNames == ["api", "web"])
+  #expect(s.columns(for: [inst(2, "B", window: 20)]).filter { !$0.isOther }.map(\.name) == ["web"])
+  s.prune(keeping: [k(1, 10)])
+  #expect(s.groupNames == ["api", "web"])
 }
 
 @Test func hiddenButAliveMemberKeepsGroup() {
   var s = GroupStore(groupNames: ["api"])
   s.tag(k(1, 10), into: "api", alias: nil)
-  s.prune(keeping: [], alive: [k(1, 10)]); s.dropEmptyGroups()
+  s.prune(keeping: [], alive: [k(1, 10)])
   #expect(s.groupNames == ["api"])
 }
 @Test func itemFlagsFromInstance() {

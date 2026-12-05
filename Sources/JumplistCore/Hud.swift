@@ -17,7 +17,8 @@ public func hudMessage(action: HotkeyAction, from: WindowKey?, target: WindowKey
         case .nextInGroup, .prevInGroup:
             let col = from.flatMap { f in columns.first { $0.items.contains { $0.key == f } } }
             return .noTarget("No other window in \(col.map { $0.isOther ? otherGroupName : $0.name } ?? otherGroupName)")
-        case .nextGroup, .prevGroup, .overlay: return .noTarget("No other group")
+        case .nextGroup, .prevGroup: return .noTarget("No other group")
+        case .overlay: return .noTarget("No other group")  // never asked: the hotkey opens the overlay
         case .last: return .noTarget("No previous window")
         }
     }

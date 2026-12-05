@@ -130,17 +130,6 @@ public struct GroupStore: Equatable, Sendable {
         aliases = aliases.filter { tagged.contains($0.key) }
     }
 
-    /// Removes every group that has no members (listed or hidden-but-alive). Not used by the app:
-    /// empty groups persist (hidden) until deleted explicitly. Returns true if any group was removed.
-    @discardableResult
-    public mutating func dropEmptyGroups() -> Bool {
-        let kept = groupNames.filter { members[$0]?.isEmpty == false }
-        if kept == groupNames { return false }
-        groupNames = kept
-        members = members.filter { kept.contains($0.key) }
-        return true
-    }
-
     /// Renames `old` to `new` (trimmed), keeping its members, aliases and position. Fails on an
     /// unknown group, an empty name, `other`, or a name used by a different group; a change of
     /// case only is allowed.
@@ -219,14 +208,18 @@ public struct GroupStore: Equatable, Sendable {
         aliases[key] = nil
     }
 
-    public mutating func moveToAdjacentGroup(_ key: WindowKey, delta: Int) {
-        let current = group(of: key).flatMap { groupNames.firstIndex(of: $0) } ?? groupNames.count
-        let next = min(max(current + delta, 0), groupNames.count)
-        if next == current { return }
-        if next == groupNames.count {
+    /// Moves `key` to the previous/next group, or to `other` past the last one. With `visible`,
+    /// groups outside it (hidden, empty ones) are skipped, like `moveGroupName`.
+    public mutating func moveToAdjacentGroup(_ key: WindowKey, delta: Int, visible: Set<String>? = nil) {
+        let current = group(of: key)
+        let shown = groupNames.filter { $0 == current || visible?.contains($0) ?? true }
+        let i = current.flatMap { shown.firstIndex(of: $0) } ?? shown.count
+        let next = min(max(i + delta, 0), shown.count)
+        if next == i { return }
+        if next == shown.count {
             untag(key)
         } else {
-            tag(key, into: groupNames[next], alias: aliases[key])
+            tag(key, into: shown[next], alias: aliases[key])
         }
     }
 
