@@ -3,14 +3,16 @@ import Foundation
 public let otherGroupName = "other"
 
 public struct Instance: Equatable, Sendable {
-    public var pid: Int32
+    public var key: WindowKey
     public var appName: String
     public var bundleID: String?
     public var launchDate: Date?
     public var windowTitle: String?
 
-    public init(pid: Int32, appName: String, bundleID: String? = nil, launchDate: Date? = nil, windowTitle: String? = nil) {
-        self.pid = pid
+    public var pid: Int32 { key.pid }
+
+    public init(key: WindowKey, appName: String, bundleID: String? = nil, launchDate: Date? = nil, windowTitle: String? = nil) {
+        self.key = key
         self.appName = appName
         self.bundleID = bundleID
         self.launchDate = launchDate
@@ -19,13 +21,15 @@ public struct Instance: Equatable, Sendable {
 }
 
 public struct Item: Equatable, Sendable {
-    public var pid: Int32
+    public var key: WindowKey
     public var title: String
     public var subtitle: String?
     public var alias: String?
 
-    public init(pid: Int32, title: String, subtitle: String? = nil, alias: String? = nil) {
-        self.pid = pid
+    public var pid: Int32 { key.pid }
+
+    public init(key: WindowKey, title: String, subtitle: String? = nil, alias: String? = nil) {
+        self.key = key
         self.title = title
         self.subtitle = subtitle
         self.alias = alias
@@ -46,8 +50,8 @@ public struct Column: Equatable, Sendable {
 
 public struct GroupStore: Equatable, Sendable {
     public private(set) var groupNames: [String]
-    private var members: [String: [Int32]] = [:]
-    private var aliases: [Int32: String] = [:]
+    private var members: [String: [WindowKey]] = [:]
+    private var aliases: [WindowKey: String] = [:]
 
     public init(groupNames: [String]) {
         self.groupNames = []
@@ -69,16 +73,16 @@ public struct GroupStore: Equatable, Sendable {
         groupNames.first { $0.caseInsensitiveCompare(name) == .orderedSame }
     }
 
-    public func group(of pid: Int32) -> String? {
-        groupNames.first { members[$0]?.contains(pid) == true }
+    public func group(of key: WindowKey) -> String? {
+        groupNames.first { members[$0]?.contains(key) == true }
     }
 
-    public func alias(of pid: Int32) -> String? { aliases[pid] }
+    public func alias(of key: WindowKey) -> String? { aliases[key] }
 
     public mutating func setGroupNames(_ names: [String]) {
         let new = Self.normalized(names)
         // Keep members of groups that survive (matched case-insensitively), drop the rest.
-        var newMembers: [String: [Int32]] = [:]
+        var newMembers: [String: [WindowKey]] = [:]
         for old in groupNames {
             guard let target = new.first(where: { $0.caseInsensitiveCompare(old) == .orderedSame }) else { continue }
             newMembers[target] = members[old]
@@ -89,20 +93,20 @@ public struct GroupStore: Equatable, Sendable {
         aliases = aliases.filter { tagged.contains($0.key) }
     }
 
-    private mutating func removeMembership(_ pid: Int32) {
+    private mutating func removeMembership(_ key: WindowKey) {
         for k in Array(members.keys) {
-            members[k]?.removeAll { $0 == pid }
+            members[k]?.removeAll { $0 == key }
         }
     }
 
-    /// Puts `pid` at the end of `group` (created if new) and sets its alias. When `pid` is already
+    /// Puts `key` at the end of `group` (created if new) and sets its alias. When `key` is already
     /// in that group only the alias changes. Returns true if a group was created.
     @discardableResult
-    public mutating func tag(_ pid: Int32, into group: String, alias: String?) -> Bool {
+    public mutating func tag(_ key: WindowKey, into group: String, alias: String?) -> Bool {
         let name = group.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty { return false }
         if name.caseInsensitiveCompare(otherGroupName) == .orderedSame {
-            untag(pid)
+            untag(key)
             return false
         }
         var created = false
@@ -115,84 +119,103 @@ public struct GroupStore: Equatable, Sendable {
             created = true
         }
         // Re-tagging into the current group only edits the alias; the position is kept.
-        if self.group(of: pid) != target {
-            removeMembership(pid)
-            members[target, default: []].append(pid)
+        if self.group(of: key) != target {
+            removeMembership(key)
+            members[target, default: []].append(key)
         }
         let a = alias?.trimmingCharacters(in: .whitespacesAndNewlines)
-        aliases[pid] = (a?.isEmpty == false) ? a : nil
+        aliases[key] = (a?.isEmpty == false) ? a : nil
         return created
     }
 
-    public mutating func untag(_ pid: Int32) {
-        removeMembership(pid)
-        aliases[pid] = nil
+    public mutating func untag(_ key: WindowKey) {
+        removeMembership(key)
+        aliases[key] = nil
     }
 
-    public mutating func moveToAdjacentGroup(_ pid: Int32, delta: Int) {
-        let current = group(of: pid).flatMap { groupNames.firstIndex(of: $0) } ?? groupNames.count
+    public mutating func moveToAdjacentGroup(_ key: WindowKey, delta: Int) {
+        let current = group(of: key).flatMap { groupNames.firstIndex(of: $0) } ?? groupNames.count
         let next = min(max(current + delta, 0), groupNames.count)
         if next == current { return }
         if next == groupNames.count {
-            untag(pid)
+            untag(key)
         } else {
-            tag(pid, into: groupNames[next], alias: aliases[pid])
+            tag(key, into: groupNames[next], alias: aliases[key])
         }
     }
 
-    public mutating func reorder(_ pid: Int32, delta: Int) {
-        guard let g = group(of: pid), var list = members[g], let i = list.firstIndex(of: pid) else { return }
+    public mutating func reorder(_ key: WindowKey, delta: Int) {
+        guard let g = group(of: key), var list = members[g], let i = list.firstIndex(of: key) else { return }
         let j = min(max(i + delta, 0), list.count - 1)
         if i == j { return }
         list.remove(at: i)
-        list.insert(pid, at: j)
+        list.insert(key, at: j)
         members[g] = list
     }
 
-    public mutating func prune(keeping running: Set<Int32>) {
-        for k in Array(members.keys) {
-            members[k]?.removeAll { !running.contains($0) }
+    /// Drops everything not in `present`. A tagged windowless `(pid, nil)` key whose app now has windows
+    /// hands its group slot and alias to the app's lowest-numbered untagged window.
+    public mutating func prune(keeping present: [WindowKey]) {
+        let presentSet = Set(present)
+        for (name, list) in members.sorted(by: { $0.key < $1.key }) {
+            for (index, key) in list.enumerated() where key.windowID == nil && !presentSet.contains(key) {
+                let heir = present.filter { $0.pid == key.pid && $0.windowID != nil && group(of: $0) == nil }
+                    .min { $0.windowID! < $1.windowID! }
+                guard let heir else { continue }
+                members[name]?[index] = heir
+                aliases[heir] = aliases[key]
+                aliases[key] = nil
+            }
         }
-        aliases = aliases.filter { running.contains($0.key) }
+        for name in Array(members.keys) {
+            members[name]?.removeAll { !presentSet.contains($0) }
+        }
+        aliases = aliases.filter { presentSet.contains($0.key) }
     }
 
     public func columns(for instances: [Instance]) -> [Column] {
-        let byPID = Dictionary(instances.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
+        let byKey = Dictionary(instances.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
 
-        func key(_ i: Instance) -> String { i.bundleID ?? i.appName }
         func before(_ a: Instance, _ b: Instance) -> Bool {
             switch (a.launchDate, b.launchDate) {
             case let (x?, y?) where x != y: return x < y
             case (.some, nil): return true
             case (nil, .some): return false
-            default: return a.pid < b.pid
+            default: return a.key < b.key
             }
         }
-        var rank: [Int32: Int] = [:]
-        var counts: [String: Int] = [:]
-        for i in instances.sorted(by: before) {
-            let n = (counts[key(i)] ?? 0) + 1
-            counts[key(i)] = n
-            rank[i.pid] = n
+
+        // 1-based position of each window among its process's windows, by window ID.
+        var rank: [WindowKey: Int] = [:]
+        var titleCounts: [Int32: [String: Int]] = [:]
+        for (_, windows) in Dictionary(grouping: instances.filter { $0.key.windowID != nil }, by: { $0.key.pid }) {
+            for (n, i) in windows.sorted(by: { $0.key < $1.key }).enumerated() {
+                rank[i.key] = n + 1
+                if let t = i.windowTitle, !t.isEmpty { titleCounts[i.key.pid, default: [:]][t, default: 0] += 1 }
+            }
         }
 
         func item(_ i: Instance) -> Item {
-            let alias = aliases[i.pid]
+            let alias = aliases[i.key]
             var subtitle: String? = alias
-            if subtitle == nil, (counts[key(i)] ?? 0) > 1 {
-                if let t = i.windowTitle, !t.isEmpty { subtitle = t } else { subtitle = "#\(rank[i.pid] ?? 1)" }
+            if subtitle == nil, let n = rank[i.key] {
+                if let t = i.windowTitle, !t.isEmpty {
+                    subtitle = (titleCounts[i.key.pid]?[t] ?? 0) > 1 ? "\(t) #\(n)" : t
+                } else {
+                    subtitle = "#\(n)"
+                }
             }
-            return Item(pid: i.pid, title: i.appName, subtitle: subtitle, alias: alias)
+            return Item(key: i.key, title: i.appName, subtitle: subtitle, alias: alias)
         }
 
         var cols: [Column] = []
-        var tagged = Set<Int32>()
+        var tagged = Set<WindowKey>()
         for name in groupNames {
-            let items = (members[name] ?? []).compactMap { byPID[$0] }.map(item)
+            let items = (members[name] ?? []).compactMap { byKey[$0] }.map(item)
             tagged.formUnion(members[name] ?? [])
             if !items.isEmpty { cols.append(Column(name: name, isOther: false, items: items)) }
         }
-        let others = instances.filter { !tagged.contains($0.pid) }.sorted(by: before).map(item)
+        let others = instances.filter { !tagged.contains($0.key) }.sorted(by: before).map(item)
         if !others.isEmpty { cols.append(Column(name: otherGroupName, isOther: true, items: others)) }
         return cols
     }

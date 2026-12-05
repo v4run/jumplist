@@ -53,9 +53,9 @@ final class Controller {
     apply(config: configFile.config)
 
     workspace.onChange = { [weak self] in self?.workspaceChanged() }
-    workspace.onActivate = { [weak self] pid in self?.activated(pid: pid) }
+    workspace.onActivate = { [weak self] pid in self?.activated(WindowKey(pid: pid)) }
     workspace.start()
-    if let pid = workspace.frontmostPID { activated(pid: pid) }
+    if let key = workspace.frontmostKey { activated(key) }
 
     let tap = EventTap(
       handler: Self.makeTapHandler(
@@ -120,19 +120,19 @@ final class Controller {
 
   // MARK: Workspace hooks
 
-  func activated(pid: Int32) {
-    history.recordActivation(pid, group: store.group(of: pid) ?? otherGroupName)
+  func activated(_ key: WindowKey) {
+    history.recordActivation(key, group: store.group(of: key) ?? otherGroupName)
     // Keyboard-trap guard: any app activation (click, Dock, ⌘⇥ handled elsewhere) closes it.
     if overlay != nil { hideOverlay() }
   }
 
   func workspaceChanged() {
-    let running = workspace.runningPIDs
+    let running = workspace.runningKeys
     store.prune(keeping: running)
     var known = Set(history.lastUsedInGroup.values)
     if let c = history.current { known.insert(c) }
     if let p = history.previous { known.insert(p) }
-    for pid in known where !running.contains(pid) { history.forget(pid) }
+    for key in known where !running.contains(key) { history.forget(key) }
     refreshOverlay()
   }
 
@@ -214,23 +214,23 @@ final class Controller {
   }
 
   func perform(_ action: HotkeyAction, since start: ContinuousClock.Instant = .now) {
-    let target: Int32?
+    let target: WindowKey?
     switch action {
     case .overlay:
       openOverlay(since: start)
       return
     case .nextInGroup, .prevInGroup:
       target = targetInGroup(
-        frontmost: workspace.frontmostPID, columns: hotkeyColumns(),
+        frontmost: workspace.frontmostKey, columns: hotkeyColumns(),
         action == .nextInGroup ? .next : .prev)
     case .nextGroup, .prevGroup:
       target = targetGroup(
-        frontmost: workspace.frontmostPID, columns: hotkeyColumns(), history: history,
+        frontmost: workspace.frontmostKey, columns: hotkeyColumns(), history: history,
         action == .nextGroup ? .next : .prev)
     case .last:
       target = toggleTarget(history: history, columns: hotkeyColumns())
     }
-    if let target { Focus.activate(pid: target) }
+    if let target { Focus.activate(pid: target.pid) }
   }
 
   // MARK: Overlay
@@ -238,7 +238,7 @@ final class Controller {
   private func openOverlay(since start: ContinuousClock.Instant) {
     guard overlay == nil else { return }  // already open: ignore the hotkey
     let state = OverlayState(
-      columns: columns(), groupNames: store.groupNames, selecting: workspace.frontmostPID)
+      columns: columns(), groupNames: store.groupNames, selecting: workspace.frontmostKey)
     overlay = state
     tapState.withLock { $0.overlayVisible = true }
     panel.show(state, groupNames: store.groupNames)
@@ -295,25 +295,25 @@ final class Controller {
   }
 
   private func apply(_ effect: OverlayEffect) {
-    let running = workspace.runningPIDs
+    let running = workspace.runningKeys
     switch effect {
     case .close:
       hideOverlay()
       return
-    case .switchTo(let pid):
+    case .switchTo(let key):
       hideOverlay()
-      if running.contains(pid) { Focus.activate(pid: pid) }
+      if running.contains(key) { Focus.activate(pid: key.pid) }
       return
-    case .tag(let pid, let group, let alias):
-      if running.contains(pid), store.tag(pid, into: group, alias: alias) {
+    case .tag(let key, let group, let alias):
+      if running.contains(key), store.tag(key, into: group, alias: alias) {
         configFile.appendGroup(names: store.groupNames)
       }
-    case .untag(let pid):
-      if running.contains(pid) { store.untag(pid) }
-    case .moveGroup(let pid, let delta):
-      if running.contains(pid) { store.moveToAdjacentGroup(pid, delta: delta) }
-    case .reorder(let pid, let delta):
-      if running.contains(pid) { store.reorder(pid, delta: delta) }
+    case .untag(let key):
+      if running.contains(key) { store.untag(key) }
+    case .moveGroup(let key, let delta):
+      if running.contains(key) { store.moveToAdjacentGroup(key, delta: delta) }
+    case .reorder(let key, let delta):
+      if running.contains(key) { store.reorder(key, delta: delta) }
     }
     refreshOverlay()
   }

@@ -63,7 +63,7 @@ final class OverlayPanel {
     model.maxRows = max(Int(visible.height * 0.8 / OverlayMetrics.rowHeight) - 6, 3)
     model.state = state
     model.groupNames = groupNames
-    AppIcons.prune(keeping: Set(state.visibleColumns.flatMap { $0.items.map(\.pid) }))
+    AppIcons.prune(keeping: Set(state.visibleColumns.flatMap { $0.items.map(\.key.pid) }))
     hosting.layoutSubtreeIfNeeded()
     let size = hosting.fittingSize
     let origin = NSPoint(

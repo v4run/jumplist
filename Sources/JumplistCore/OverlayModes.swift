@@ -1,14 +1,14 @@
 import Foundation
 
 public struct TagPrompt: Equatable, Sendable {
-    public var pid: Int32
+    public var key: WindowKey
     public var groupInput: String
     public var aliasInput: String
     public var editingAlias: Bool
     public var highlighted: Int
 
-    public init(pid: Int32, groupInput: String, aliasInput: String, editingAlias: Bool, highlighted: Int) {
-        self.pid = pid
+    public init(key: WindowKey, groupInput: String, aliasInput: String, editingAlias: Bool, highlighted: Int) {
+        self.key = key
         self.groupInput = groupInput
         self.aliasInput = aliasInput
         self.editingAlias = editingAlias
@@ -71,7 +71,7 @@ extension OverlayState {
         case .escape:
             leaveFilter()
         case .enter:
-            if let pid = selectedPID { mode = .normal; return .switchTo(pid) }
+            if let key = selectedKey { mode = .normal; return .switchTo(key) }
         case .backspace:
             if query.isEmpty { leaveFilter() } else { setQuery(String(query.dropLast())) }
         case .char(let ch):
@@ -86,9 +86,9 @@ extension OverlayState {
     }
 
     private mutating func leaveFilter() {
-        let pid = selectedPID
+        let key = selectedKey
         mode = .normal
-        if let pid, let pos = Self.positionOf(pid, in: columns) {
+        if let key, let pos = Self.positionOf(key, in: columns) {
             col = pos.col
             row = pos.row
         } else {
@@ -97,7 +97,7 @@ extension OverlayState {
     }
 
     private mutating func setQuery(_ query: String) {
-        let previous = selectedPID
+        let previous = selectedKey
         mode = .filter(query: query)
         let scored = filteredColumns(query: query)
         if query.isEmpty {
@@ -132,20 +132,20 @@ extension OverlayState {
         row = target.1
     }
 
-    static func positionOf(_ pid: Int32, in columns: [Column]) -> (col: Int, row: Int)? {
+    static func positionOf(_ key: WindowKey, in columns: [Column]) -> (col: Int, row: Int)? {
         for (c, column) in columns.enumerated() {
-            if let r = column.items.firstIndex(where: { $0.pid == pid }) { return (c, r) }
+            if let r = column.items.firstIndex(where: { $0.key == key }) { return (c, r) }
         }
         return nil
     }
 
     mutating func beginTag() {
-        guard let pid = selectedPID else { return }
+        guard let key = selectedKey else { return }
         // Prefill the current group (empty for "other") so Tab → alias → Enter keeps the group.
-        let column = columns.first { $0.items.contains { $0.pid == pid } }
-        let alias = column?.items.first(where: { $0.pid == pid })?.alias ?? ""
+        let column = columns.first { $0.items.contains { $0.key == key } }
+        let alias = column?.items.first(where: { $0.key == key })?.alias ?? ""
         let group = (column?.isOther ?? true) ? "" : column!.name
-        mode = .tag(TagPrompt(pid: pid, groupInput: group, aliasInput: alias, editingAlias: false, highlighted: 0))
+        mode = .tag(TagPrompt(key: key, groupInput: group, aliasInput: alias, editingAlias: false, highlighted: 0))
     }
 
     mutating func handleTag(_ key: OverlayKey, prompt: TagPrompt) -> OverlayEffect? {
@@ -164,7 +164,7 @@ extension OverlayState {
             }
             let alias = p.aliasInput.trimmingCharacters(in: .whitespaces)
             mode = .normal
-            return .tag(p.pid, group: name, alias: alias.isEmpty ? nil : alias)
+            return .tag(p.key, group: name, alias: alias.isEmpty ? nil : alias)
         case .tab:
             p.editingAlias.toggle()
         case .backspace:

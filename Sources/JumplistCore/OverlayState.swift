@@ -2,11 +2,11 @@ import Foundation
 
 public enum OverlayEffect: Equatable, Sendable {
     case close
-    case switchTo(Int32)  // implies close
-    case tag(Int32, group: String, alias: String?)
-    case untag(Int32)
-    case moveGroup(Int32, delta: Int)
-    case reorder(Int32, delta: Int)
+    case switchTo(WindowKey)  // implies close
+    case tag(WindowKey, group: String, alias: String?)
+    case untag(WindowKey)
+    case moveGroup(WindowKey, delta: Int)
+    case reorder(WindowKey, delta: Int)
 }
 
 public enum OverlayMode: Equatable, Sendable {
@@ -25,18 +25,18 @@ public struct OverlayState: Equatable, Sendable {
     var count: Int?
     var gPending = false
 
-    public init(columns: [Column], groupNames: [String], selecting pid: Int32?) {
+    public init(columns: [Column], groupNames: [String], selecting key: WindowKey?) {
         self.columns = columns
         self.groupNames = groupNames
-        if let pid, let pos = Self.position(of: pid, in: columns) {
+        if let key, let pos = Self.position(of: key, in: columns) {
             col = pos.col
             row = pos.row
         }
     }
 
-    private static func position(of pid: Int32, in columns: [Column]) -> (col: Int, row: Int)? {
+    private static func position(of key: WindowKey, in columns: [Column]) -> (col: Int, row: Int)? {
         for (c, column) in columns.enumerated() {
-            if let r = column.items.firstIndex(where: { $0.pid == pid }) { return (c, r) }
+            if let r = column.items.firstIndex(where: { $0.key == key }) { return (c, r) }
         }
         return nil
     }
@@ -46,10 +46,10 @@ public struct OverlayState: Equatable, Sendable {
         return columns
     }
 
-    public var selectedPID: Int32? {
+    public var selectedKey: WindowKey? {
         let cols = visibleColumns
         guard cols.indices.contains(col), cols[col].items.indices.contains(row) else { return nil }
-        return cols[col].items[row].pid
+        return cols[col].items[row].key
     }
 
     public var pendingCount: Int? { count }
@@ -63,10 +63,10 @@ public struct OverlayState: Equatable, Sendable {
     }
 
     public mutating func refresh(columns newColumns: [Column], groupNames newNames: [String]) {
-        let pid = selectedPID
+        let key = selectedKey
         columns = newColumns
         groupNames = newNames
-        if let pid, let pos = Self.position(of: pid, in: visibleColumns) {
+        if let key, let pos = Self.position(of: key, in: visibleColumns) {
             col = pos.col
             row = pos.row
             return
@@ -105,7 +105,7 @@ public struct OverlayState: Equatable, Sendable {
         switch key {
         case .enter:
             reset(&self)
-            return selectedPID.map { .switchTo($0) }
+            return selectedKey.map { .switchTo($0) }
         case .escape:
             reset(&self)
             return .close
@@ -146,11 +146,11 @@ public struct OverlayState: Equatable, Sendable {
             case "g": gPending = true
             case "G": moveRow(by: Int.max / 2)
             case "$": moveColumn(to: visibleColumns.count - 1, row: 0)
-            case "x": return selectedPID.map { .untag($0) }
-            case "L": return selectedPID.map { .moveGroup($0, delta: 1) }
-            case "H": return selectedPID.map { .moveGroup($0, delta: -1) }
-            case "J": return selectedPID.map { .reorder($0, delta: 1) }
-            case "K": return selectedPID.map { .reorder($0, delta: -1) }
+            case "x": return selectedKey.map { .untag($0) }
+            case "L": return selectedKey.map { .moveGroup($0, delta: 1) }
+            case "H": return selectedKey.map { .moveGroup($0, delta: -1) }
+            case "J": return selectedKey.map { .reorder($0, delta: 1) }
+            case "K": return selectedKey.map { .reorder($0, delta: -1) }
             case "/": mode = .filter(query: "")
             case "t": beginTag()
             default: break

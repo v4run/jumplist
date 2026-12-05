@@ -12,19 +12,19 @@ enum Snapshot {
     // Real PIDs (where available) so rows show real icons; titles are fake.
     let pids = NSWorkspace.shared.runningApplications
       .filter { $0.activationPolicy == .regular }.map(\.processIdentifier)
-    func pid(_ i: Int) -> Int32 { pids.indices.contains(i) ? pids[i] : Int32(90000 + i) }
+    func pid(_ i: Int) -> WindowKey { WindowKey(pid: pids.indices.contains(i) ? pids[i] : Int32(90000 + i)) }
     let columns = [
       Column(name: "api", isOther: false, items: [
-        Item(pid: pid(0), title: "Google Chrome", subtitle: "a", alias: "a"),
-        Item(pid: pid(1), title: "Ghostty", subtitle: "~/src/api"),
+        Item(key: pid(0), title: "Google Chrome", subtitle: "a", alias: "a"),
+        Item(key: pid(1), title: "Ghostty", subtitle: "~/src/api"),
       ]),
       Column(name: "web", isOther: false, items: [
-        Item(pid: pid(2), title: "Google Chrome", subtitle: "staging", alias: "staging"),
+        Item(key: pid(2), title: "Google Chrome", subtitle: "staging", alias: "staging"),
       ]),
       Column(name: "other", isOther: true, items: [
-        Item(pid: pid(3), title: "Slack"),
-        Item(pid: pid(4), title: "Finder"),
-        Item(pid: pid(5), title: "Notes"),
+        Item(key: pid(3), title: "Slack"),
+        Item(key: pid(4), title: "Finder"),
+        Item(key: pid(5), title: "Notes"),
       ]),
     ]
     let groups = ["api", "web"]

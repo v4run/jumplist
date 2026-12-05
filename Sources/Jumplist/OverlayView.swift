@@ -245,7 +245,7 @@ private struct TagLine: View {
   }
 
   private func appTitle() -> String? {
-    state.visibleColumns.lazy.flatMap(\.items).first { $0.pid == prompt.pid }?.title
+    state.visibleColumns.lazy.flatMap(\.items).first { $0.key == prompt.key }?.title
   }
 
   private func label(_ option: TagOption) -> String {

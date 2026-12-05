@@ -40,8 +40,8 @@ final class WorkspaceMonitor {
     }
   }
 
-  /// PIDs of all tracked instances (cheap; no AX calls).
-  var runningPIDs: Set<Int32> { Set(regularApps().map(\.processIdentifier)) }
+  /// Keys of all tracked instances (cheap; no AX calls).
+  var runningKeys: [WindowKey] { regularApps().map { WindowKey(pid: $0.processIdentifier) } }
 
   /// Which instances get their focused-window title fetched (an AX round-trip each).
   enum TitlePolicy {
@@ -70,7 +70,7 @@ final class WorkspaceMonitor {
       case .all: needsTitle = true
       }
       return Instance(
-        pid: pid,
+        key: WindowKey(pid: pid),
         appName: a.localizedName ?? a.bundleIdentifier ?? "pid \(pid)",
         bundleID: a.bundleIdentifier,
         launchDate: a.launchDate,
@@ -79,11 +79,11 @@ final class WorkspaceMonitor {
   }
 
   /// Frontmost tracked instance, or nil if the frontmost app is Jumplist or non-regular.
-  var frontmostPID: Int32? {
+  var frontmostKey: WindowKey? {
     guard let app = NSWorkspace.shared.frontmostApplication,
       app.activationPolicy == .regular, app.processIdentifier != ownPID
     else { return nil }
-    return app.processIdentifier
+    return WindowKey(pid: app.processIdentifier)
   }
 
   private static func focusedWindowTitle(pid: Int32) -> String? {
