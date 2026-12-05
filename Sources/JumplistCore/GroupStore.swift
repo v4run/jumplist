@@ -123,13 +123,19 @@ public struct GroupStore: Equatable, Sendable {
         return true
     }
 
-    /// Moves group `name` by `delta` positions in `groupNames`, clamped to the ends.
-    public mutating func moveGroupName(_ name: String, by delta: Int) {
-        guard let n = canonical(name), let i = groupNames.firstIndex(of: n) else { return }
-        let j = min(max(i + delta, 0), groupNames.count - 1)
+    /// Moves group `name` by `delta` positions among the `visible` groups (nil: all groups),
+    /// clamped to the ends: it lands just past the visible group `delta` steps away, so its column
+    /// moves on every step. Hidden groups keep their order among themselves.
+    public mutating func moveGroupName(_ name: String, by delta: Int, visible: Set<String>? = nil) {
+        guard let n = canonical(name), delta != 0 else { return }
+        let shown = groupNames.filter { $0 == n || visible?.contains($0) ?? true }
+        guard let i = shown.firstIndex(of: n) else { return }
+        let j = min(max(i + delta, 0), shown.count - 1)
         if i == j { return }
-        groupNames.remove(at: i)
-        groupNames.insert(n, at: j)
+        let target = shown[j]
+        groupNames.removeAll { $0 == n }
+        let t = groupNames.firstIndex(of: target)!
+        groupNames.insert(n, at: delta > 0 ? t + 1 : t)
     }
 
     /// Deletes group `name`: its members go to `other` and lose their aliases.

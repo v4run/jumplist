@@ -109,6 +109,8 @@ final class Controller {
 
   func apply(config: Config) {
     store.setGroupNames(config.groups)
+    // The file is the source of truth now: an undo must not restore a pre-load group list.
+    undoStack = UndoStack()
     var map: [KeyChord: HotkeyAction] = [:]
     for (action, chord) in config.keys { map[chord] = action }
     let snapshot = map
@@ -383,7 +385,9 @@ final class Controller {
         history.renameGroup(from: from, to: to.trimmingCharacters(in: .whitespacesAndNewlines))
       }
     case .shiftGroup(let name, let delta):
-      store.moveGroupName(name, by: delta)
+      // Moves past the next shown group, so the column visibly moves (hidden groups are skipped).
+      let shown = Set(columns().filter { !$0.isOther }.map(\.name))
+      store.moveGroupName(name, by: delta, visible: shown)
     case .deleteGroup(let name):
       store.deleteGroup(name)
     case .undo:

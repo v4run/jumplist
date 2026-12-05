@@ -73,6 +73,17 @@ import Testing
   #expect(cols.map(\.name) == ["b", "other"]); #expect(cols[0].number == 1)
 }
 
+@Test func shiftGroupSkipsHiddenGroups() {
+  var s = GroupStore(groupNames: ["a", "b", "c"])  // b is empty, so hidden
+  s.moveGroupName("a", by: 1, visible: ["a", "c"]); #expect(s.groupNames == ["b", "c", "a"])
+  s.moveGroupName("a", by: 1, visible: ["a", "c"]); #expect(s.groupNames == ["b", "c", "a"])  // last
+  s.moveGroupName("a", by: -1, visible: ["a", "c"]); #expect(s.groupNames == ["b", "a", "c"])
+  var h = GroupStore(groupNames: ["x", "a", "h1", "h2", "c"])  // h1, h2, x hidden
+  h.moveGroupName("a", by: 1, visible: ["a", "c"]); #expect(h.groupNames == ["x", "h1", "h2", "c", "a"])
+  h.moveGroupName("a", by: -1, visible: ["a", "c"]); #expect(h.groupNames == ["x", "h1", "h2", "a", "c"])
+  h.moveGroupName("a", by: -1, visible: ["a", "c"]); #expect(h.groupNames == ["x", "h1", "h2", "a", "c"])  // first
+}
+
 // MARK: Overlay keys
 
 private let mcols = [col("api", [k(1), k(2)], number: 1), col("web", [k(3)], number: 2),
