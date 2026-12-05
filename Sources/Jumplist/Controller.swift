@@ -292,12 +292,12 @@ final class Controller {
     guard overlay == nil else { return }
     if let target {
       if switchTo(target) {
-        hud.show(message, frame: tracker.instances.first { $0.key == target }?.frame)
+        hud.show(message, frame: tracker.currentFrame(of: target))
       } else {
-        hud.show(hudWindowClosed, frame: tracker.focusedFrame)
+        hud.show(hudWindowClosed, frame: tracker.currentFrame(of: tracker.focusedKey))
       }
     } else {
-      hud.show(message, frame: tracker.focusedFrame)
+      hud.show(message, frame: tracker.currentFrame(of: tracker.focusedKey))
     }
   }
 
@@ -339,7 +339,7 @@ final class Controller {
     tapState.withLock { $0.overlayVisible = true }
     panel.show(
       state, groupNames: store.groupNames, focusedKey: tracker.focusedKey,
-      focusedFrame: tracker.focusedFrame)
+      focusedFrame: tracker.currentFrame(of: tracker.focusedKey))
     installMouseMonitor()
     let elapsed = (ContinuousClock.now - start).components
     let ms = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
@@ -412,7 +412,10 @@ final class Controller {
       if present.contains(key) { store.untag(key) }
       regrouped(key)
     case .moveGroup(let key, let delta):
-      if present.contains(key) { store.moveToAdjacentGroup(key, delta: delta) }
+      if present.contains(key) {
+        let shown = Set(columns().filter { !$0.isOther }.map(\.name))
+        store.moveToAdjacentGroup(key, delta: delta, visible: shown)
+      }
       regrouped(key)
     case .reorder(let key, let delta):
       if present.contains(key) { store.reorder(key, delta: delta) }
@@ -427,7 +430,10 @@ final class Controller {
     case .deleteGroup(let name):
       store.deleteGroup(name)
     case .undo:
-      guard var previous = undoStack.pop() else { return }
+      guard var previous = undoStack.pop() else {
+        refreshOverlay()  // clears a stale count/status even when there is nothing to undo
+        return
+      }
       // Windows closed since are dropped; undo never brings back a gone window.
       previous.prune(keeping: tracker.instances.map(\.key), alive: tracker.aliveKeys)
       store = previous
