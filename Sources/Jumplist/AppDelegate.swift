@@ -125,7 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       settings = SettingsWindowController(
         config: configFile.config,
         write: { [weak self] section, values in
-          self?.configFile.writeSettings(section: section, values: values)
+          self?.configFile.writeSettings(section: section, values: values) ?? false
         },
         openConfig: { [weak self] in self?.openConfig() },
         setPaused: { [weak self] paused, reason in

@@ -31,13 +31,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
   var isKey: Bool { window.isKeyWindow }
 
   init(
-    config: Config, write: @escaping (String, [(key: String, value: String)]) -> Void,
+    config: Config, write: @escaping (String, [(key: String, value: String)]) -> Bool,
     openConfig: @escaping () -> Void, setPaused: @escaping (Bool, HotkeyPauseReason) -> Void
   ) {
     model = SettingsModel(config: config, write: write, openConfig: openConfig)
     self.setPaused = setPaused
     window = SettingsNSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 520, height: 420),
+      contentRect: NSRect(x: 0, y: 0, width: 520, height: 460),
       styleMask: [.titled, .closable], backing: .buffered, defer: false)
     super.init()
     window.title = "Jumplist Settings"
@@ -121,7 +121,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
       config.ui.overlayScreen = .mouse
       config.keys[.last] = KeyChord(keyCode: 40, modifiers: [.cmd, .alt])  // non-default: ⟲ enabled
       let settings = SettingsWindowController(
-        config: config, write: { _, _ in }, openConfig: {}, setPaused: { _, _ in })
+        config: config, write: { _, _ in true }, openConfig: {}, setPaused: { _, _ in })
       settings.show()
       let model = settings.model
       model.recorder.stop()
@@ -129,6 +129,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
       model.loginStatus = .requiresApproval
       model.loginError = "The operation couldn’t be completed. (Example error)"
+      model.saveError = "Couldn't save to config.toml"
       settings.capture(to: URL(fileURLWithPath: stem + "-approval.png"))
 
       model.tab = .keys

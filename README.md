@@ -154,6 +154,10 @@ It has two tabs.
 - Esc cancels. Clicking anywhere else also ends the recording.
 - The combination needs ⌘, ⌥ or ⌃ (Shift alone is not enough). Otherwise the row shows
   `Add ⌘, ⌥ or ⌃`.
+- Common ⌘ system shortcuts are reserved, since the hotkey tap would swallow them in every app:
+  ⌘ (or ⇧⌘) with C, V, X, Z, A, S, W, Q, T, N, F, P, O, H, M, Tab, Space or `,` shows
+  `Reserved by macOS (⌘X)`. Adding another modifier, such as ⌥⌘X, is allowed.
+- F-keys, arrows, Delete and keypad keys can't be recorded yet.
 - A combination that another action already uses is rejected, and the row names the owner
   (`Already used by Next group`). Nothing is written.
 - The ⟲ button on a row restores that hotkey's default. It is greyed out when the hotkey already
@@ -292,7 +296,7 @@ shows under the toggle.
   data to `out.png`, `out-filter.png` and `out-tag.png`, then exits.
 - `JUMPLIST_SETTINGS_SNAPSHOT=/path/out.png` works in debug builds only. It renders the Settings
   window to `out.png` (General tab), `out-approval.png` (launch at login awaiting approval, with
-  an error) and `out-keys.png` (Keys tab with a conflict error and a recording field), then
+  an error, plus the "Couldn't save" line) and `out-keys.png` (Keys tab with a conflict error and a recording field), then
   exits. It writes nothing to your config.
 - `JUMPLIST_DUMP_WINDOWS=/path/out.json` works in debug builds only. It writes the windows of
   every regular app (as Jumplist sees them) to a JSON file, then exits.

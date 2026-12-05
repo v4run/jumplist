@@ -131,7 +131,8 @@ final class ConfigFile {
   }
 
   /// Sets `key = value` (`value` is already TOML-formatted) in `[section]`; see `writeSettings`.
-  func writeSetting(section: String, key: String, value: String) {
+  @discardableResult
+  func writeSetting(section: String, key: String, value: String) -> Bool {
     writeSettings(section: section, values: [(key, value)])
   }
 
@@ -141,10 +142,11 @@ final class ConfigFile {
   /// or empty file is first seeded with the default text so it stays self-documenting. When
   /// the file's groups differ from the last loaded ones (an external edit landed but its reload
   /// was not seen yet), listeners get it as a disk load so the group store is not left stale.
-  func writeSettings(section: String, values: [(key: String, value: String)]) {
+  @discardableResult
+  func writeSettings(section: String, values: [(key: String, value: String)]) -> Bool {
     guard var text = readText() else {
       log.error("writeSetting skipped: config unreadable; leaving file untouched")
-      return
+      return false
     }
     if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { text = defaultConfigText() }
     var updated = text
@@ -158,12 +160,13 @@ final class ConfigFile {
       try updated.write(to: Self.url, atomically: true, encoding: .utf8)
     } catch {
       log.error("Failed to write config: \(error.localizedDescription)")
-      return
+      return false
     }
     let parsed = parseConfig(updated)
     let groupsChanged = parsed.config.groups != config.groups
     config = parsed.config
     warnings = parsed.warnings
     onChange?(config, groupsChanged)
+    return true
   }
 }

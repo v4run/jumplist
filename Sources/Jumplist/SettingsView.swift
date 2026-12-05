@@ -18,9 +18,12 @@ final class SettingsModel {
   var errors: [HotkeyAction: String] = [:]
   var loginStatus: SMAppService.Status = .notRegistered
   var loginError: String?
+  /// Set when the last config write failed ("Couldn't save to config.toml").
+  var saveError: String?
 
   /// Writes `[section]` settings (values already TOML-formatted).
-  @ObservationIgnored var write: (String, [(key: String, value: String)]) -> Void
+  /// Returns false when the write failed.
+  @ObservationIgnored var write: (String, [(key: String, value: String)]) -> Bool
   @ObservationIgnored var openConfig: () -> Void
   /// Pauses/resumes global hotkeys for a recording.
   @ObservationIgnored var setRecordingPaused: (Bool) -> Void = { _ in }
@@ -29,7 +32,7 @@ final class SettingsModel {
   @ObservationIgnored let recorder = KeyRecorder()
 
   init(
-    config: Config, write: @escaping (String, [(key: String, value: String)]) -> Void,
+    config: Config, write: @escaping (String, [(key: String, value: String)]) -> Bool,
     openConfig: @escaping () -> Void
   ) {
     self.config = config
@@ -54,9 +57,19 @@ final class SettingsModel {
     refreshLoginStatus()
   }
 
-  func setSwitchPopup(_ on: Bool) { write("ui", [("switch_popup", on ? "true" : "false")]) }
-  func setKeyHints(_ on: Bool) { write("ui", [("key_hints", on ? "true" : "false")]) }
-  func setOverlayScreen(_ s: OverlayScreen) { write("ui", [("overlay_screen", tomlStringValue(s.rawValue))]) }
+  /// Writes through `write`. On failure shows an inline error and re-assigns `config` (the
+  /// unchanged current one) so bound controls re-read it instead of staying visually flipped.
+  @discardableResult
+  func save(_ section: String, _ values: [(key: String, value: String)]) -> Bool {
+    let ok = write(section, values)
+    saveError = ok ? nil : "Couldn't save to config.toml"
+    if !ok { config = config }
+    return ok
+  }
+
+  func setSwitchPopup(_ on: Bool) { save("ui", [("switch_popup", on ? "true" : "false")]) }
+  func setKeyHints(_ on: Bool) { save("ui", [("key_hints", on ? "true" : "false")]) }
+  func setOverlayScreen(_ s: OverlayScreen) { save("ui", [("overlay_screen", tomlStringValue(s.rawValue))]) }
 
   /// Takes the app's current config. When the key bindings changed (e.g. an external edit),
   /// stale errors are dropped, except on a row mid-recording (its error is for the attempt).
@@ -112,8 +125,7 @@ final class SettingsModel {
       return false
     }
     errors[action] = nil
-    write("keys", [(action.rawValue, tomlStringValue(text))])
-    return true
+    return save("keys", [(action.rawValue, tomlStringValue(text))])
   }
 
   func reset(_ action: HotkeyAction) {
@@ -130,7 +142,7 @@ final class SettingsModel {
       guard let chord = Config.defaults.keys[action], let text = formatKeyChord(chord) else { return nil }
       return (action.rawValue, tomlStringValue(text))
     }
-    write("keys", values)
+    save("keys", values)
   }
 }
 
@@ -138,9 +150,14 @@ struct SettingsView: View {
   @Bindable var model: SettingsModel
 
   var body: some View {
-    tabs
-      .padding(12)
-      .frame(width: 520, height: 420)
+    VStack(spacing: 6) {
+      tabs
+      if let error = model.saveError {
+        Text(error).foregroundStyle(.red).font(.callout)
+      }
+    }
+    .padding(12)
+    .frame(width: 520, height: 460)
   }
 
   /// Classic in-content tabs where available (macOS 15+): the default style on newer systems
