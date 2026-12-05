@@ -32,6 +32,12 @@ final class Controller {
   let configFile: ConfigFile
   var store: GroupStore
   var history = History()
+  /// The focused key whose anchor is `history.current`: lets a later snapshot replace a
+  /// stand-in anchor with the window itself once it is listed.
+  private var anchoredFocus: WindowKey?
+  /// Whether recording that anchor moved `history.current` (false when the anchor already was
+  /// current, e.g. ⌘N: the new window's stand-in is the window it was opened from).
+  private var anchorShiftedHistory = false
 
   private let tapState = OSAllocatedUnfairLock(initialState: TapState())
   private var tap: EventTap?
@@ -115,8 +121,18 @@ final class Controller {
 
   // MARK: Tracker hooks
 
+  /// History records anchors (listed items), so ⌥` and group jumps work even while the focused
+  /// window itself isn't listed.
   func focused(_ key: WindowKey) {
-    history.recordActivation(key, group: store.group(of: key) ?? otherGroupName)
+    guard let anchor = anchorKey(focused: key, columns: columns()) else { return }
+    anchoredFocus = key
+    anchorShiftedHistory = anchor != history.current
+    history.recordActivation(anchor, group: store.group(of: anchor) ?? otherGroupName)
+  }
+
+  /// The listed item standing for the focused window (see `anchorKey`).
+  private func focusAnchor(_ columns: [Column]) -> WindowKey? {
+    anchorKey(focused: tracker.focusedKey, columns: columns)
   }
 
   /// Keyboard-trap guard: any app activation (click, Dock, ⌘⇥ handled elsewhere) closes the
@@ -127,14 +143,30 @@ final class Controller {
 
   func windowsChanged() {
     let keys = tracker.instances.map(\.key)
-    store.prune(keeping: keys)
-    var present = Set(keys)
-    // The focused window may be recorded before the snapshot that adds it arrives.
-    if let f = tracker.focusedKey { present.insert(f) }
+    // Tags survive while the WindowServer still lists the window, even if it's briefly unlisted.
+    let alive = tracker.aliveKeys
+    store.prune(keeping: keys, alive: alive)
+    let cols = columns()
+    if let f = tracker.focusedKey {
+      if f != anchoredFocus {
+        focused(f)  // focus was recorded before its app had anything listed
+      } else if let a = anchorKey(focused: f, columns: cols), a != history.current {
+        // The focused window is listed now (or its stand-in changed): it replaces the stand-in,
+        // or, when the stand-in was the item focus came from, becomes current after it.
+        let group = store.group(of: a) ?? otherGroupName
+        if anchorShiftedHistory {
+          history.replaceCurrent(a, group: group)
+        } else {
+          history.recordActivation(a, group: group)
+          anchorShiftedHistory = true
+        }
+      }
+    }
+    let present = Set(keys)
     var known = Set(history.lastUsedInGroup.values)
     if let c = history.current { known.insert(c) }
     if let p = history.previous { known.insert(p) }
-    for key in known where !present.contains(key) { history.forget(key) }
+    for key in known where !present.contains(key) && !alive.contains(key) { history.forget(key) }
     refreshOverlay()
   }
 
@@ -222,12 +254,13 @@ final class Controller {
       openOverlay(since: start)
       return
     case .nextInGroup, .prevInGroup:
+      let cols = columns()
       target = targetInGroup(
-        frontmost: tracker.focusedKey, columns: columns(),
-        action == .nextInGroup ? .next : .prev)
+        frontmost: focusAnchor(cols), columns: cols, action == .nextInGroup ? .next : .prev)
     case .nextGroup, .prevGroup:
+      let cols = columns()
       target = targetGroup(
-        frontmost: tracker.focusedKey, columns: columns(), history: history,
+        frontmost: focusAnchor(cols), columns: cols, history: history,
         action == .nextGroup ? .next : .prev)
     case .last:
       target = toggleTarget(history: history, columns: columns())
@@ -235,14 +268,20 @@ final class Controller {
     if let target { switchTo(target) }
   }
 
-  /// Focuses `key` unless it is gone: a window must still be in the tracker's cache, and a
-  /// windowless app item's process must still be running. A gone item is dropped silently
-  /// (the tracker's next publish removes it from the lists).
+  /// Focuses `key` unless it is gone: a window must still be in the tracker's cache and still
+  /// listed by the WindowServer (the cache can lag a close; raising a dead window ID would bring
+  /// the app forward on another window), and a windowless app item's process must still be
+  /// running. A gone item is dropped silently and its app re-enumerated.
   private func switchTo(_ key: WindowKey) {
     let window = tracker.trackedWindow(key)
     if key.windowID != nil {
       guard window != nil else {
         log.debug("switch target window gone: \(key.pid) \(key.windowID ?? 0)")
+        return
+      }
+      guard WindowTracker.windowExists(key) else {
+        log.notice("switch target window closed: \(key.pid) \(key.windowID ?? 0); re-enumerating")
+        tracker.refresh(key.pid)
         return
       }
     } else {
@@ -258,8 +297,8 @@ final class Controller {
 
   private func openOverlay(since start: ContinuousClock.Instant) {
     guard overlay == nil else { return }  // already open: ignore the hotkey
-    let state = OverlayState(
-      columns: columns(), groupNames: store.groupNames, selecting: tracker.focusedKey)
+    let cols = columns()
+    let state = OverlayState(columns: cols, groupNames: store.groupNames, selecting: focusAnchor(cols))
     overlay = state
     tapState.withLock { $0.overlayVisible = true }
     panel.show(state, groupNames: store.groupNames)
@@ -329,14 +368,22 @@ final class Controller {
       if present.contains(key), store.tag(key, into: group, alias: alias) {
         configFile.appendGroup(names: store.groupNames)
       }
+      regrouped(key)
     case .untag(let key):
       if present.contains(key) { store.untag(key) }
+      regrouped(key)
     case .moveGroup(let key, let delta):
       if present.contains(key) { store.moveToAdjacentGroup(key, delta: delta) }
+      regrouped(key)
     case .reorder(let key, let delta):
       if present.contains(key) { store.reorder(key, delta: delta) }
     }
     refreshOverlay()
+  }
+
+  /// The current item may have changed group: it becomes that group's last-used item.
+  private func regrouped(_ key: WindowKey) {
+    history.noteRegrouped(key, group: store.group(of: key) ?? otherGroupName)
   }
 
   /// Rebuilds the overlay's columns after a store or window change (no-op when hidden).
