@@ -65,3 +65,64 @@ import Testing
   #expect(out == "groups = []\n\n[keys]\nlast = \"alt-`\"\n")
   #expect(parseConfig(out ?? "").config.groups == [])
 }
+
+// MARK: - [ui]
+@Test func uiDefaultsWhenMissing() {
+  #expect(Config.defaults.ui == .defaults)
+  #expect(parseConfig("[keys]\n").config.ui == .defaults)
+}
+@Test func uiParsesValues() {
+  let r = parseConfig("[ui]\nswitch_popup = false\nkey_hints = false  # off\noverlay_screen = \"mouse\"\n")
+  #expect(r.warnings.isEmpty)
+  #expect(r.config.ui == UISettings(switchPopup: false, keyHints: false, overlayScreen: .mouse))
+}
+@Test func uiBadValueWarnsAndDefaults() {
+  let r = parseConfig("[ui]\nswitch_popup = maybe\noverlay_screen = \"moon\"\nbogus = true\nkey_hints = \"true\"\n")
+  #expect(r.config.ui == .defaults); #expect(r.warnings.count == 4)
+  #expect(r.warnings.allSatisfy { $0.hasPrefix("line ") })
+}
+
+// MARK: - updatingSetting
+@Test func updatingSettingReplacesKeepingComment() {
+  let out = updatingSetting(in: "[keys]\noverlay = \"alt-tab\"  # mine\n", section: "keys", key: "overlay", value: "\"cmd-j\"")
+  #expect(out == "[keys]\noverlay = \"cmd-j\"  # mine\n")
+}
+@Test func updatingSettingAddsKeyToExistingSection() {
+  let text = "[ui]\nkey_hints = true\n\n[keys]\nlast = \"alt-`\"\n"
+  #expect(updatingSetting(in: text, section: "ui", key: "switch_popup", value: "false")
+    == "[ui]\nkey_hints = true\nswitch_popup = false\n\n[keys]\nlast = \"alt-`\"\n")
+}
+@Test func updatingSettingAppendsMissingSection() {
+  #expect(updatingSetting(in: "groups = []", section: "ui", key: "key_hints", value: "false")
+    == "groups = []\n\n[ui]\nkey_hints = false\n")
+}
+@Test func updatingSettingLeavesOtherLinesByteIdentical() {
+  let text = """
+  # Jumplist configuration
+  groups = [
+    "api",   # first
+    "web",
+  ]  # end
+
+  [keys]
+  overlay       = "alt-tab"
+  next_in_group = 'alt-]'   # single quoted
+  last          = "alt-`"
+
+  [ui]
+  # hints
+  switch_popup = true
+  overlay_screen = "focused"  # where
+
+  """
+  let out = updatingSetting(in: text, section: "ui", key: "overlay_screen", value: "\"mouse\"")
+  #expect(out == text.replacingOccurrences(of: "\"focused\"", with: "\"mouse\""))
+  let out2 = updatingSetting(in: text, section: "keys", key: "next_in_group", value: "\"cmd-j\"")
+  #expect(out2 == text.replacingOccurrences(of: "'alt-]'", with: "\"cmd-j\""))
+  // Adding a key lands after the last non-blank line of [keys], before the blank separator.
+  let out3 = updatingSetting(in: text, section: "keys", key: "prev_group", value: "\"alt-{\"")
+  #expect(out3 == text.replacingOccurrences(of: "last          = \"alt-`\"\n", with: "last          = \"alt-`\"\nprev_group = \"alt-{\"\n"))
+  // Same-named key in another section is untouched.
+  let t4 = "[a]\nx = 1\n[b]\nx = 2\n"
+  #expect(updatingSetting(in: t4, section: "b", key: "x", value: "9") == "[a]\nx = 1\n[b]\nx = 9\n")
+}

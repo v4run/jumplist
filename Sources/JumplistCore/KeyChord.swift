@@ -69,3 +69,49 @@ public func parseKeyChord(_ s: String) throws -> KeyChord {
   }
   throw KeyChordError.unknownKey(key)
 }
+
+private let keyNames: [UInt16: String] = {
+  var m: [UInt16: String] = [:]
+  for (name, code) in keyCodes { m[code] = name }
+  return m
+}()
+
+private let shiftedForBase: [String: String] = {
+  var m: [String: String] = [:]
+  for (shifted, base) in shiftedBase { m[base] = shifted }
+  return m
+}()
+
+/// Inverse of `parseKeyChord`. Modifiers are written `cmd-alt-ctrl-shift`, then the key.
+/// Shift on a punctuation key is written as the shifted character (`alt-}`), which parses
+/// back to the same chord. Returns nil for a key code with no name.
+public func formatKeyChord(_ chord: KeyChord) -> String? {
+  guard var key = keyNames[chord.keyCode] else { return nil }
+  var mods = chord.modifiers
+  if mods.contains(.shift), let shifted = shiftedForBase[key] {
+    key = shifted
+    mods.remove(.shift)
+  }
+  let order: [Modifier] = [.cmd, .alt, .ctrl, .shift]
+  return (order.filter { mods.contains($0) }.map(\.rawValue) + [key]).joined(separator: "-")
+}
+
+/// macOS-style display: modifiers in ⌃⌥⇧⌘ order, then the key. Shifted punctuation is shown
+/// as ⇧ plus the physical key (`alt-}` is `⌥⇧]`), matching how the parser models it
+/// (key code of `]` with Shift) and how menus render key-code bindings.
+public func displayString(_ chord: KeyChord) -> String {
+  var out = ""
+  if chord.modifiers.contains(.ctrl) { out += "⌃" }
+  if chord.modifiers.contains(.alt) { out += "⌥" }
+  if chord.modifiers.contains(.shift) { out += "⇧" }
+  if chord.modifiers.contains(.cmd) { out += "⌘" }
+  switch keyNames[chord.keyCode] {
+  case "tab": out += "⇥"
+  case "space": out += "Space"
+  case "return": out += "⏎"
+  case "escape": out += "⎋"
+  case let name?: out += name.uppercased()
+  case nil: out += "?"
+  }
+  return out
+}

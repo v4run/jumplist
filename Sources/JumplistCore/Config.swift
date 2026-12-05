@@ -9,9 +9,39 @@ public enum HotkeyAction: String, CaseIterable, Sendable {
   case last
 }
 
+public extension HotkeyAction {
+  var title: String {
+    switch self {
+    case .overlay: "Open overlay"
+    case .nextInGroup: "Next in group"
+    case .prevInGroup: "Previous in group"
+    case .nextGroup: "Next group"
+    case .prevGroup: "Previous group"
+    case .last: "Previous window"
+    }
+  }
+}
+
+public enum OverlayScreen: String, Sendable { case focused, mouse }
+
+public struct UISettings: Equatable, Sendable {
+  public var switchPopup: Bool
+  public var keyHints: Bool
+  public var overlayScreen: OverlayScreen
+
+  public init(switchPopup: Bool, keyHints: Bool, overlayScreen: OverlayScreen) {
+    self.switchPopup = switchPopup
+    self.keyHints = keyHints
+    self.overlayScreen = overlayScreen
+  }
+
+  public static let defaults = UISettings(switchPopup: true, keyHints: true, overlayScreen: .focused)
+}
+
 public struct Config: Equatable, Sendable {
   public var keys: [HotkeyAction: KeyChord]
   public var groups: [String]
+  public var ui: UISettings = .defaults
 
   public static let defaults = Config(
     keys: [
@@ -22,7 +52,8 @@ public struct Config: Equatable, Sendable {
       .prevGroup: KeyChord(keyCode: 33, modifiers: [.alt, .shift]),
       .last: KeyChord(keyCode: 50, modifiers: [.alt]),
     ],
-    groups: []
+    groups: [],
+    ui: .defaults
   )
 }
 
@@ -179,7 +210,7 @@ public func parseConfig(_ text: String) -> (config: Config, warnings: [String]) 
     if line.isEmpty { continue }
     if isSectionHeader(line) {
       section = String(line.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
-      if section != "keys" { warnings.append("line \(lineNo): unknown section [\(section)]") }
+      if section != "keys" && section != "ui" { warnings.append("line \(lineNo): unknown section [\(section)]") }
       continue
     }
     guard let (key, value) = splitAssignment(line) else {
@@ -232,6 +263,23 @@ public func parseConfig(_ text: String) -> (config: Config, warnings: [String]) 
         config.keys[action] = try parseKeyChord(spec)
       } catch {
         warnings.append("line \(lineNo): invalid chord '\(spec)' for \(key)")
+      }
+    case "ui":
+      switch key {
+      case "switch_popup", "key_hints":
+        guard value == "true" || value == "false" else {
+          warnings.append("line \(lineNo): \(key) must be true or false")
+          continue
+        }
+        if key == "switch_popup" { config.ui.switchPopup = value == "true" } else { config.ui.keyHints = value == "true" }
+      case "overlay_screen":
+        guard let spec = parseQuoted(value), let screen = OverlayScreen(rawValue: spec) else {
+          warnings.append("line \(lineNo): overlay_screen must be \"focused\" or \"mouse\"")
+          continue
+        }
+        config.ui.overlayScreen = screen
+      default:
+        warnings.append("line \(lineNo): unknown setting '\(key)'")
       }
     default:
       continue  // already warned about the section header
@@ -291,4 +339,51 @@ public func updatingGroups(in text: String, to groups: [String]) -> String? {
   var out = text
   if !out.isEmpty && !out.hasSuffix("\n") { out += "\n" }
   return out + newLine + "\n"
+}
+
+/// Sets `key = value` in `[section]`, touching nothing else. `value` is the raw TOML value
+/// (already quoted where needed). An existing key keeps its spacing and trailing comment; a
+/// missing key is added after the section's last non-blank line; a missing section is
+/// appended at the end of the file.
+public func updatingSetting(in text: String, section: String, key: String, value: String) -> String {
+  var lines = text.components(separatedBy: "\n")
+  var current = ""
+  var sectionStart: Int?
+  var lastNonBlank: Int?
+  for (i, raw) in lines.enumerated() {
+    let code = stripComment(raw).trimmingCharacters(in: .whitespaces)
+    if isSectionHeader(code) {
+      if current == section, sectionStart != nil { break }
+      current = String(code.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+      if current == section { sectionStart = i; lastNonBlank = i }
+      continue
+    }
+    guard current == section, sectionStart != nil else { continue }
+    if !raw.trimmingCharacters(in: .whitespaces).isEmpty { lastNonBlank = i }
+    guard let (k, _) = splitAssignment(code), k == key else { continue }
+    let stripped = stripComment(raw)
+    let comment = String(raw.dropFirst(stripped.count))
+    let gap = String(stripped.dropFirst(stripped.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression).count))
+    let eq = raw.firstIndex(of: "=")!
+    let afterEq = raw[raw.index(after: eq)...]
+    let ws = String(afterEq.prefix { $0 == " " || $0 == "\t" })
+    lines[i] = String(raw[...eq]) + ws + value + gap + comment
+    return lines.joined(separator: "\n")
+  }
+  if let last = lastNonBlank {
+    lines.insert("\(key) = \(value)", at: last + 1)
+    return lines.joined(separator: "\n")
+  }
+  var out = text
+  if !out.isEmpty && !out.hasSuffix("\n") { out += "\n" }
+  return out + (out.isEmpty ? "" : "\n") + "[\(section)]\n\(key) = \(value)\n"
+}
+
+/// Why `chord` cannot be bound to `action`, or nil when it is fine.
+public func chordProblem(_ chord: KeyChord, for action: HotkeyAction, in keys: [HotkeyAction: KeyChord]) -> String? {
+  if chord.modifiers.isDisjoint(with: [.cmd, .alt, .ctrl]) { return "Add ⌘, ⌥ or ⌃" }
+  if let other = HotkeyAction.allCases.first(where: { $0 != action && keys[$0] == chord }) {
+    return "Already used by \(other.title)"
+  }
+  return nil
 }
