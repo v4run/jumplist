@@ -1,47 +1,69 @@
 import AppKit
 import ApplicationServices
+import JumplistCore
 import os
 
-/// Brings a specific instance (and one of its windows) to the front using private SkyLight calls,
-/// following AltTab's approach. Falls back to `NSRunningApplication.activate()`.
+/// Brings one exact window (or a windowless app) to the front using private SkyLight calls,
+/// following AltTab's approach. Works across Spaces, including full-screen Spaces: SkyLight
+/// switches to the window's Space. Falls back to `NSRunningApplication.activate()`.
 enum Focus {
   private struct Symbols {
     let setFront: PrivateAPI.SetFrontProcessFn
     let postEvent: PrivateAPI.PostEventRecordToFn
-    let getWindow: PrivateAPI.AXGetWindowFn
     let getPSN: PrivateAPI.GetProcessForPIDFn
   }
 
   private static let log = Logger(subsystem: "local.jumplist.Jumplist", category: "focus")
 
+  /// Bound on each AX write so a hung app cannot stall the (user-initiated) switch for long.
+  private static let axTimeout: Float = 0.5
+
   @MainActor private static let symbols: Symbols? = {
     guard let sf = PrivateAPI.setFrontProcess,
       let pe = PrivateAPI.postEventRecordTo,
-      let gw = PrivateAPI.axGetWindow,
       let gp = PrivateAPI.getProcessForPID
     else {
-      log.error("SkyLight/AX symbols unavailable; using NSRunningApplication.activate fallback")
+      log.error("SkyLight symbols unavailable; using NSRunningApplication.activate fallback")
       return nil
     }
-    return Symbols(setFront: sf, postEvent: pe, getWindow: gw, getPSN: gp)
+    return Symbols(setFront: sf, postEvent: pe, getPSN: gp)
   }()
 
+  /// Switches to `key`: the window with `key.windowID`, or the app itself when it is nil.
+  /// `window` is the tracker's cached entry; its AX element (if resolved) is un-minimized and
+  /// raised. A window without an element (unresolved, e.g. on a full-screen Space) is switched
+  /// to by SkyLight alone.
   @MainActor
-  static func activate(pid: Int32) {
+  static func activate(_ key: WindowKey, window: TrackedWindow?) {
+    let app = NSRunningApplication(processIdentifier: key.pid)
+    if let app, app.isHidden { app.unhide() }
+    let element = window?.element
+    if let element { AXUIElementSetMessagingTimeout(element, axTimeout) }
+
     var psn = ProcessSerialNumber()
-    guard let s = symbols, s.getPSN(pid, &psn) == noErr else {
-      fallback(pid)
+    guard let s = symbols, s.getPSN(key.pid, &psn) == noErr else {
+      app?.activate()
+      if let element { restore(element) }
       return
     }
-    var wid: CGWindowID = 0
-    guard let window = targetWindow(pid: pid), s.getWindow(window, &wid) == .success, wid != 0
-    else {
-      // No AX window (windowless app, or AX unresponsive): bring the process forward without
-      // a window (kCPSNoWindows), falling back to NSRunningApplication.activate().
-      if s.setFront(&psn, 0, 0x400) != .success { fallback(pid) }
+    guard let wid = key.windowID else {
+      // Windowless app item: bring the process forward without a window (kCPSNoWindows).
+      if s.setFront(&psn, 0, 0x400) != .success { app?.activate() }
       return
     }
-    _ = s.setFront(&psn, wid, 0x200)  // kCPSUserGenerated
+    if s.setFront(&psn, wid, 0x200) != .success {  // kCPSUserGenerated
+      log.error("setFront failed for window \(wid); falling back")
+      app?.activate()
+    }
+    postKeyWindowEvents(s, &psn, wid)
+    if let element { restore(element) }
+  }
+
+  /// The two key-window event records (byte layout from AltTab) that make `wid` the key window.
+  @MainActor
+  private static func postKeyWindowEvents(
+    _ s: Symbols, _ psn: inout ProcessSerialNumber, _ wid: CGWindowID
+  ) {
     var bytes = [UInt8](repeating: 0, count: 0xf8)
     bytes[0x04] = 0xf8
     bytes[0x3a] = 0x10
@@ -51,54 +73,16 @@ enum Focus {
     _ = s.postEvent(&psn, &bytes)
     bytes[0x08] = 0x02
     _ = s.postEvent(&psn, &bytes)
-    AXUIElementPerformAction(window, kAXRaiseAction as CFString)
   }
 
-  @MainActor
-  private static func fallback(_ pid: Int32) {
-    NSRunningApplication(processIdentifier: pid)?.activate()
-  }
-
-  private static func element(_ el: AXUIElement, _ attr: String) -> AXUIElement? {
+  /// Un-minimizes `element` (read live: the cached flag may be stale) and raises it.
+  private static func restore(_ element: AXUIElement) {
     var v: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(el, attr as CFString, &v) == .success, let v,
-      CFGetTypeID(v) == AXUIElementGetTypeID()
-    else { return nil }
-    return (v as! AXUIElement)
-  }
-
-  private static func isMinimized(_ w: AXUIElement) -> Bool {
-    var v: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(w, kAXMinimizedAttribute as CFString, &v) == .success else {
-      return false
-    }
-    return (v as? Bool) ?? false
-  }
-
-  /// Focused window, else main window, else first window; un-minimizes the first window
-  /// when every window is minimized.
-  private static func targetWindow(pid: Int32) -> AXUIElement? {
-    let app = AXUIElementCreateApplication(pid)
-    AXUIElementSetMessagingTimeout(app, 0.5)
-    var v: CFTypeRef?
-    var windows: [AXUIElement] = []
-    if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &v) == .success,
-      let arr = v as? [AXUIElement]
+    if AXUIElementCopyAttributeValue(element, kAXMinimizedAttribute as CFString, &v) == .success,
+      (v as? Bool) == true
     {
-      windows = arr
+      AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
     }
-    // Window elements carry their own messaging timeout; bound them too so a hung app cannot
-    // stall the main thread for long.
-    for w in windows { AXUIElementSetMessagingTimeout(w, 0.5) }
-    if let first = windows.first, windows.allSatisfy(isMinimized) {
-      AXUIElementSetAttributeValue(first, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
-      return first
-    }
-    let window =
-      element(app, kAXFocusedWindowAttribute as String)
-      ?? element(app, kAXMainWindowAttribute as String)
-      ?? windows.first
-    if let window { AXUIElementSetMessagingTimeout(window, 0.5) }
-    return window
+    AXUIElementPerformAction(element, kAXRaiseAction as CFString)
   }
 }

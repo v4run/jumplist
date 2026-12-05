@@ -5,6 +5,7 @@ MainActor.assumeIsolated {
   #if DEBUG
     Snapshot.runIfRequested()
     WindowDump.runIfRequested()
+    WindowDump.runFocusTestIfRequested()
   #endif
   let delegate = AppDelegate()
   app.delegate = delegate

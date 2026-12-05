@@ -232,7 +232,26 @@ final class Controller {
     case .last:
       target = toggleTarget(history: history, columns: columns())
     }
-    if let target { Focus.activate(pid: target.pid) }
+    if let target { switchTo(target) }
+  }
+
+  /// Focuses `key` unless it is gone: a window must still be in the tracker's cache, and a
+  /// windowless app item's process must still be running. A gone item is dropped silently
+  /// (the tracker's next publish removes it from the lists).
+  private func switchTo(_ key: WindowKey) {
+    let window = tracker.trackedWindow(key)
+    if key.windowID != nil {
+      guard window != nil else {
+        log.debug("switch target window gone: \(key.pid) \(key.windowID ?? 0)")
+        return
+      }
+    } else {
+      guard let app = NSRunningApplication(processIdentifier: key.pid), !app.isTerminated else {
+        log.debug("switch target app gone: \(key.pid)")
+        return
+      }
+    }
+    Focus.activate(key, window: window)
   }
 
   // MARK: Overlay
@@ -304,7 +323,7 @@ final class Controller {
       return
     case .switchTo(let key):
       hideOverlay()
-      if present.contains(key) { Focus.activate(pid: key.pid) }
+      switchTo(key)
       return
     case .tag(let key, let group, let alias):
       if present.contains(key), store.tag(key, into: group, alias: alias) {

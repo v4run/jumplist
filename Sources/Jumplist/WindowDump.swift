@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import Foundation
+import JumplistCore
 
 /// Debug-only: `JUMPLIST_DUMP_WINDOWS=/path/out.json` enumerates the windows of every regular app
 /// with `WindowTracker.enumerate` and writes `[{pid, app, windowID, title, minimized, fullScreen,
@@ -55,6 +56,65 @@ enum WindowDump {
       exit(1)
     }
     exit(0)
+  }
+
+  /// `JUMPLIST_FOCUS_TEST=<windowID>` (or `<pid>:0` for a windowless app item) focuses that
+  /// item with `Focus.activate`, then prints the frontmost app's focused window via AX and exits.
+  static func runFocusTestIfRequested() {
+    guard let spec = ProcessInfo.processInfo.environment["JUMPLIST_FOCUS_TEST"] else { return }
+    let parts = spec.split(separator: ":").compactMap { UInt32($0) }
+    var key: WindowKey?
+    var window: TrackedWindow?
+    if parts.count == 2 {
+      key = WindowKey(pid: Int32(parts[0]), windowID: nil)
+    } else if let wid = parts.first {
+      for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+        if let w = WindowTracker.enumerate(pid: app.processIdentifier).first(where: {
+          $0.key.windowID == wid
+        }) {
+          key = w.key
+          window = w
+          break
+        }
+      }
+    }
+    guard let key else {
+      print("focus-test: \(spec) not found")
+      exit(1)
+    }
+    print(
+      "focus-test: target pid=\(key.pid) wid=\(key.windowID ?? 0) title=\(window?.title ?? "-")"
+        + " minimized=\(window?.isMinimized ?? false) fullScreen=\(window?.isFullScreen ?? false)"
+        + " hasAX=\(window?.element != nil)")
+    Focus.activate(key, window: window)
+    RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+    let front = NSWorkspace.shared.frontmostApplication
+    let pid = front?.processIdentifier ?? 0
+    let axApp = AXUIElementCreateApplication(pid)
+    var v: CFTypeRef?
+    var wid: CGWindowID = 0
+    var title = "-"
+    if AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &v) == .success,
+      let v, CFGetTypeID(v) == AXUIElementGetTypeID()
+    {
+      let el = v as! AXUIElement
+      _ = PrivateAPI.axGetWindow?(el, &wid)
+      var t: CFTypeRef?
+      if AXUIElementCopyAttributeValue(el, kAXTitleAttribute as CFString, &t) == .success {
+        title = (t as? String) ?? "-"
+      }
+    }
+    var min = "-"
+    if let el = window?.element {
+      var m: CFTypeRef?
+      if AXUIElementCopyAttributeValue(el, kAXMinimizedAttribute as CFString, &m) == .success {
+        min = "\((m as? Bool) ?? false)"
+      }
+    }
+    print(
+      "focus-test: frontmost app=\(front?.localizedName ?? "-") pid=\(pid) focusedWindow=\(wid)"
+        + " title=\(title) targetMinimizedNow=\(min)")
+    exit(wid == (key.windowID ?? wid) && pid == key.pid ? 0 : 2)
   }
 }
 #endif
