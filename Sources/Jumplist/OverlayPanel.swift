@@ -68,6 +68,8 @@ final class OverlayPanel {
     model.focusedKey = focusedKey
     firstColumn = 0
     render(state, groupNames: groupNames)
+    // A hidden app's windows stay off screen (e.g. after a hide fallback on closing Settings).
+    if NSApp.isHidden { NSApp.unhideWithoutActivation() }
     panel.orderFrontRegardless()
   }
 

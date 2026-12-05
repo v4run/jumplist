@@ -100,6 +100,8 @@ final class HudPanel {
       panel.animator().alphaValue = 1
     }
     panel.alphaValue = 1
+    // A hidden app's windows stay off screen (e.g. after a hide fallback on closing Settings).
+    if NSApp.isHidden { NSApp.unhideWithoutActivation() }
     panel.orderFrontRegardless()
     hideTask = Task { [weak self] in
       try? await Task.sleep(for: .seconds(hold))

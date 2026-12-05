@@ -23,6 +23,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
   let model: SettingsModel
   private let window: NSWindow
   private var centred = false
+  /// The app that was frontmost when Settings opened; re-activated when it closes.
+  private var previousApp: NSRunningApplication?
   /// Pauses/resumes global hotkeys for a reason; set by the app delegate.
   private let setPaused: (Bool, HotkeyPauseReason) -> Void
 
@@ -47,6 +49,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
   }
 
   func show() {
+    if !window.isVisible, let front = NSWorkspace.shared.frontmostApplication,
+      front.processIdentifier != ProcessInfo.processInfo.processIdentifier
+    {
+      previousApp = front
+    }
     if !centred {
       window.center()
       centred = true
@@ -56,7 +63,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
   }
 
   /// Follows the app's current config (in-app writes and external edits).
-  func configChanged(_ config: Config) { model.config = config }
+  func configChanged(_ config: Config) { model.configChanged(config) }
 
   func windowDidBecomeKey(_ notification: Notification) {
     setPaused(true, .settingsWindow)
@@ -71,13 +78,17 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
   func windowWillClose(_ notification: Notification) {
     model.endRecording()
     setPaused(false, .settingsWindow)
-    // Hand focus back to the previous app unless another Jumplist window is still up.
+    // Hand focus back to the app that was frontmost on open, unless another Jumplist window is
+    // still up. Hiding is only the fallback (that app quit): a hidden app's overlay and HUD
+    // panels would not show until it is unhidden (they unhide it themselves, just in case).
+    let previous = previousApp
+    previousApp = nil
     let others = NSApp.windows.contains {
       $0 !== window && $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel)
     }
-    if !others {
-      DispatchQueue.main.async { NSApp.hide(nil) }
-    }
+    guard !others else { return }
+    if let previous, !previous.isTerminated, previous.activate() { return }
+    DispatchQueue.main.async { NSApp.hide(nil) }
   }
 
   #if DEBUG

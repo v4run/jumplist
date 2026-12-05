@@ -58,6 +58,15 @@ final class SettingsModel {
   func setKeyHints(_ on: Bool) { write("ui", [("key_hints", on ? "true" : "false")]) }
   func setOverlayScreen(_ s: OverlayScreen) { write("ui", [("overlay_screen", tomlStringValue(s.rawValue))]) }
 
+  /// Takes the app's current config. When the key bindings changed (e.g. an external edit),
+  /// stale errors are dropped, except on a row mid-recording (its error is for the attempt).
+  func configChanged(_ new: Config) {
+    if new.keys != config.keys {
+      errors = errors.filter { $0.key == recording }
+    }
+    config = new
+  }
+
   // MARK: Keys
 
   func chord(_ action: HotkeyAction) -> KeyChord? { config.keys[action] }
