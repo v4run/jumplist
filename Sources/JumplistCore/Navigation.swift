@@ -20,6 +20,21 @@ public struct History: Equatable, Sendable {
         lastUsedInGroup[group] = key
     }
 
+    /// `key` moved to `group` (tagged, untagged or moved): if it is the current item, it becomes
+    /// that group's last-used item, so a group jump back lands on it.
+    public mutating func noteRegrouped(_ key: WindowKey, group: String) {
+        guard key == current else { return }
+        lastUsedInGroup[group] = key
+    }
+
+    /// The current item was a stand-in (`anchorKey`) for a focused window that is now listed:
+    /// replaces it without making the stand-in the previous item.
+    public mutating func replaceCurrent(_ key: WindowKey, group: String) {
+        current = key
+        if previous == key { previous = nil }
+        lastUsedInGroup[group] = key
+    }
+
     public mutating func forget(_ key: WindowKey) {
         if current == key { current = nil }
         if previous == key { previous = nil }
@@ -34,6 +49,17 @@ private func step(_ index: Int, _ count: Int, _ dir: Direction) -> Int {
     case .next: return (index + 1) % count
     case .prev: return (index - 1 + count) % count
     }
+}
+
+/// The listed item that stands for the focused window: `focused` itself when listed; else (a
+/// filtered window, `(pid, nil)` for an app that has windows, or a window not cached yet) the
+/// same app's first listed item in column order, which is its `(pid, nil)` item when it has no
+/// listed windows. nil when the app has nothing listed.
+public func anchorKey(focused: WindowKey?, columns: [Column]) -> WindowKey? {
+    guard let f = focused else { return nil }
+    let items = columns.lazy.flatMap(\.items)
+    if items.contains(where: { $0.key == f }) { return f }
+    return items.first { $0.key.pid == f.pid }?.key
 }
 
 /// Next/previous item within the frontmost instance's column, wrapping.
@@ -67,3 +93,4 @@ public func toggleTarget(history: History, columns: [Column]) -> WindowKey? {
           columns.contains(where: { $0.items.contains { $0.key == p } }) else { return nil }
     return p
 }
+

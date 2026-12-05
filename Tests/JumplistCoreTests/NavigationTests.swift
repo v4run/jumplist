@@ -47,3 +47,49 @@ private let cols = [col("a", [k(1), k(2), k(3)]), col("b", [k(4)]), col("other",
     h.recordActivation(k(1, 10), group: "other"); h.recordActivation(k(1, 11), group: "other")
     #expect(toggleTarget(history: h, columns: [col("other", [k(1, 10), k(1, 11)], other: true)]) == k(1, 10))
 }
+
+private let anchorCols = [col("a", [k(1, 10), k(2, 20)]), col("other", [k(1, 11), k(3)], other: true)]
+
+@Test func anchorIsFocusedKeyWhenListed() {
+    #expect(anchorKey(focused: k(1, 11), columns: anchorCols) == k(1, 11))
+    #expect(anchorKey(focused: k(3), columns: anchorCols) == k(3))
+}
+
+@Test func unlistedFocusAnchorsToAppsFirstListedWindowByColumnOrder() {
+    // Filtered or not-yet-cached window, or (pid, nil) for an app that has windows.
+    #expect(anchorKey(focused: k(1, 99), columns: anchorCols) == k(1, 10))
+    #expect(anchorKey(focused: k(1), columns: anchorCols) == k(1, 10))
+    // Windowless app item stands in for an unlisted window of that app.
+    #expect(anchorKey(focused: k(3, 5), columns: anchorCols) == k(3))
+}
+
+@Test func anchorIsNilForUnknownAppOrNoFocus() {
+    #expect(anchorKey(focused: k(9, 1), columns: anchorCols) == nil)
+    #expect(anchorKey(focused: nil, columns: anchorCols) == nil)
+}
+
+@Test func hotkeysFromUnlistedWindowStayInItsAppsGroup() {
+    let a = anchorKey(focused: k(1, 99), columns: anchorCols)
+    #expect(targetInGroup(frontmost: a, columns: anchorCols, .next) == k(2, 20))
+    let b = anchorKey(focused: k(3, 5), columns: anchorCols)
+    #expect(targetInGroup(frontmost: b, columns: anchorCols, .next) == k(1, 11))
+}
+
+@Test func regroupingCurrentUpdatesLastUsedInGroup() {
+    let cols = [col("a", [k(1), k(2)]), col("b", [k(4)]), col("other", [k(5)], other: true)]
+    var h = History()
+    h.recordActivation(k(2), group: "other")
+    h.noteRegrouped(k(2), group: "a")  // current window tagged into "a"
+    #expect(h.lastUsedInGroup["a"] == k(2))
+    #expect(targetGroup(frontmost: k(4), columns: cols, history: h, .prev) == k(2))
+    h.noteRegrouped(k(5), group: "b")  // not the current window: ignored
+    #expect(h.lastUsedInGroup["b"] == nil)
+}
+
+@Test func replacingCurrentKeepsPrevious() {
+    var h = History()
+    h.recordActivation(k(1, 10), group: "other"); h.recordActivation(k(2, 20), group: "other")
+    h.replaceCurrent(k(2, 21), group: "g")  // the focused window's anchor resolved to itself
+    #expect(h.current == k(2, 21)); #expect(h.previous == k(1, 10))
+    #expect(h.lastUsedInGroup["g"] == k(2, 21))
+}
