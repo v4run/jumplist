@@ -13,7 +13,7 @@ the screen height) scrolls to keep the selection visible.
 ## The overlay
 
 The overlay opens on the screen that holds the focused window (the mouse's screen if that is
-unknown) with the focused item selected. Each group is a column. The header reads
+unknown, or always the mouse's screen with [`overlay_screen = "mouse"`](#configuration)) with the focused item selected. Each group is a column. The header reads
 `3 NAME · 4`: the group's number, its name, and how many items it holds. The `other` column has
 no number. The column you are in has a highlighted border.
 
@@ -32,7 +32,7 @@ When there are too many columns for the screen (they share 90% of its width), th
 a window of them around the current column, with `◂ n more` on the left and `n more ▸` on the
 right for the columns that are off to a side. Moving into a hidden column scrolls the window.
 
-When nothing is grouped, a hint says to press `t` to tag the window.
+When nothing is grouped, a hint says to press `t` to tag the window (`key_hints = false` hides it).
 Press `?` for a help sheet that lists every key (any of `?`, Esc or `q` closes it).
 
 ## Requirements
@@ -179,12 +179,13 @@ edit the file by hand, the window follows the edit.
 | ⌥} / ⌥{ | Next / previous group (wraps). Goes to the item you used last in that group. |
 | ⌥` | Switch back to the previously active item |
 
-You can change these in Settings → Keys, or in `[keys]`. Hotkeys ignore auto-repeat. Each switch by a global hotkey shows a small HUD (below).
+You can change these in Settings → Keys, or in `[keys]`. Hotkeys ignore auto-repeat. Each switch by a global hotkey shows a small HUD (below), unless `switch_popup` is off.
 
 ## Switch HUD
 
 After a global hotkey switches window, a small dark pill appears for 0.7 s (then fades) in the
-lower part of the screen that holds the focused window. It reads `group · 2/5 · App — title`:
+lower part of the screen that holds the focused window (or the mouse's screen with
+`overlay_screen = "mouse"`). Set `switch_popup = false` to turn it off. It reads `group · 2/5 · App — title`:
 the group (or `other`), the item's position in that column, and the item. Another switch
 restarts it. It never takes focus and ignores the mouse. It is not shown while the overlay is
 open. When there is nowhere to go, it says so:
