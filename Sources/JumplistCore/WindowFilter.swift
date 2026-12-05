@@ -32,3 +32,13 @@ public func isSwitchable(_ c: WindowCandidate) -> Bool {
     guard c.level == 0, bigEnough, c.role == "AXWindow" else { return false }
     return c.isFullScreen || c.subrole == "AXStandardWindow" || c.subrole == "AXDialog"
 }
+
+/// Indices of `cands` to show. Unresolved (no-AX) windows are a fallback for when AX resolution
+/// fails; when it was complete (the app answered AX and the remote-token scan finished within
+/// budget), an unresolved window is not a real window (e.g. full-screen toolbar strips) and is dropped.
+public func switchableWindows(_ cands: [WindowCandidate], resolutionComplete: Bool) -> [Int] {
+    cands.indices.filter { i in
+        if resolutionComplete && !cands[i].hasAX { return false }
+        return isSwitchable(cands[i])
+    }
+}

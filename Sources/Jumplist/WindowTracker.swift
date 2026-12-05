@@ -14,42 +14,50 @@ struct TrackedWindow: @unchecked Sendable {  // AXUIElement is an immutable CF h
 
 enum WindowTracker {
   private static let axTimeout: Float = 0.25
+  /// Wall-clock budget for one app's remote-token scan.
+  private static let scanBudget: Duration = .milliseconds(250)
 
   /// Switchable windows of `pid` across all Spaces (including full-screen and minimized).
   /// Blocking (WindowServer + AX IPC): never call on the main thread. Returns `[]` when no window
   /// passes `isSwitchable`; the caller then shows the windowless `(pid, nil)` app item.
+  /// Windows left without an AX element are kept only when resolution was incomplete (AX failed,
+  /// a symbol is missing, or the scan hit its budget); see `switchableWindows`.
   nonisolated static func enumerate(pid: Int32) -> [TrackedWindow] {
     let cgWindows = windowServerWindows(pid: pid)
     guard !cgWindows.isEmpty else { return [] }
     let wanted = Set(cgWindows.map(\.id))
 
-    var elements = axWindows(pid: pid, wanted: wanted)
+    let (published, axAnswered) = axWindows(pid: pid, wanted: wanted)
+    var elements = published
+    var resolutionComplete = axAnswered
     let unresolved = wanted.subtracting(elements.keys)
     if !unresolved.isEmpty {
-      elements.merge(remoteTokenWindows(pid: pid, wanted: unresolved)) { a, _ in a }
+      let (found, scanComplete) = remoteTokenWindows(pid: pid, wanted: unresolved)
+      elements.merge(found) { a, _ in a }
+      resolutionComplete = resolutionComplete && scanComplete
     }
 
-    var result: [TrackedWindow] = []
-    for w in cgWindows {
-      let el = elements[w.id]
-      var candidate = WindowCandidate(
-        hasAX: el != nil, role: nil, subrole: nil, title: nil,
+    let candidates = cgWindows.map { w -> WindowCandidate in
+      var c = WindowCandidate(
+        hasAX: false, role: nil, subrole: nil, title: nil,
         width: w.bounds.width, height: w.bounds.height, level: w.layer,
         isMinimized: false, isFullScreen: false)
-      if let el {
-        candidate.role = string(el, kAXRoleAttribute)
-        candidate.subrole = string(el, kAXSubroleAttribute)
-        candidate.title = string(el, kAXTitleAttribute)
-        candidate.isMinimized = bool(el, kAXMinimizedAttribute)
-        candidate.isFullScreen = bool(el, "AXFullScreen")
+      if let el = elements[w.id] {
+        c.hasAX = true
+        c.role = string(el, kAXRoleAttribute)
+        c.subrole = string(el, kAXSubroleAttribute)
+        c.title = string(el, kAXTitleAttribute)
+        c.isMinimized = bool(el, kAXMinimizedAttribute)
+        c.isFullScreen = bool(el, "AXFullScreen")
       }
-      guard isSwitchable(candidate) else { continue }
-      result.append(
-        TrackedWindow(
-          key: WindowKey(pid: pid, windowID: w.id), element: el, title: candidate.title,
-          isMinimized: candidate.isMinimized, isFullScreen: candidate.isFullScreen))
+      return c
     }
-    return result
+    return switchableWindows(candidates, resolutionComplete: resolutionComplete).map { i in
+      let id = cgWindows[i].id
+      return TrackedWindow(
+        key: WindowKey(pid: pid, windowID: id), element: elements[id], title: candidates[i].title,
+        isMinimized: candidates[i].isMinimized, isFullScreen: candidates[i].isFullScreen)
+    }
   }
 
   // MARK: - WindowServer
@@ -122,15 +130,16 @@ enum WindowTracker {
 
   // MARK: - Accessibility
 
-  /// Current-Space (and minimized) windows the app publishes in kAXWindowsAttribute.
-  private static func axWindows(pid: Int32, wanted: Set<UInt32>) -> [UInt32: AXUIElement] {
-    guard let getWindow = PrivateAPI.axGetWindow else { return [:] }
+  /// Current-Space (and minimized) windows the app publishes in kAXWindowsAttribute, and whether
+  /// the app answered (false when not trusted, unresponsive, or `axGetWindow` is missing).
+  private static func axWindows(pid: Int32, wanted: Set<UInt32>) -> ([UInt32: AXUIElement], Bool) {
+    guard let getWindow = PrivateAPI.axGetWindow else { return ([:], false) }
     let app = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(app, axTimeout)
     var v: CFTypeRef?
     guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &v) == .success,
       let windows = v as? [AXUIElement]
-    else { return [:] }
+    else { return ([:], false) }
     var out: [UInt32: AXUIElement] = [:]
     for w in windows {
       AXUIElementSetMessagingTimeout(w, axTimeout)
@@ -138,19 +147,22 @@ enum WindowTracker {
       guard getWindow(w, &wid) == .success, wanted.contains(wid), out[wid] == nil else { continue }
       out[wid] = w
     }
-    return out
+    return (out, true)
   }
 
   /// Windows the app omits from kAXWindows (other Spaces, full-screen Spaces), found by building
   /// elements from remote tokens (AltTab's layout: pid(4) + 0(4) + 0x636f636f(4) + elementID(8))
   /// for element IDs 0..<1000, stopping once every wanted ID is matched. `_AXUIElementGetWindow`
   /// on a descendant returns its containing window's ID, so only AXWindow roots count.
-  private static func remoteTokenWindows(pid: Int32, wanted: Set<UInt32>) -> [UInt32: AXUIElement] {
+  /// The Bool is true when the scan finished (all matched, or every ID tried) within `scanBudget`
+  /// without the app failing to answer; false when a symbol is missing, the budget ran out, or
+  /// AX returned kAXErrorCannotComplete.
+  private static func remoteTokenWindows(pid: Int32, wanted: Set<UInt32>) -> ([UInt32: AXUIElement], Bool) {
     guard let create = PrivateAPI.axCreateWithRemoteToken, let getWindow = PrivateAPI.axGetWindow,
       let token = CFDataCreateMutable(kCFAllocatorDefault, 20)
-    else { return [:] }
+    else { return ([:], false) }
     CFDataSetLength(token, 20)
-    guard let bytes = CFDataGetMutableBytePtr(token) else { return [:] }
+    guard let bytes = CFDataGetMutableBytePtr(token) else { return ([:], false) }
     memset(bytes, 0, 20)
     var pidField = pid
     memcpy(bytes, &pidField, 4)
@@ -159,20 +171,24 @@ enum WindowTracker {
 
     var remaining = wanted
     var out: [UInt32: AXUIElement] = [:]
+    let deadline = ContinuousClock.now + scanBudget
     for elementID in UInt64(0)..<1000 {
+      if ContinuousClock.now >= deadline { return (out, false) }
       var idField = elementID
       memcpy(bytes + 12, &idField, 8)
       guard let el = create(token)?.takeRetainedValue() else { continue }
       AXUIElementSetMessagingTimeout(el, axTimeout)
       var wid: CGWindowID = 0
-      guard getWindow(el, &wid) == .success, remaining.contains(wid),
+      let err = getWindow(el, &wid)
+      if err == .cannotComplete { return (out, false) }  // app not answering
+      guard err == .success, remaining.contains(wid),
         string(el, kAXRoleAttribute) == kAXWindowRole
       else { continue }
       out[wid] = el
       remaining.remove(wid)
       if remaining.isEmpty { break }
     }
-    return out
+    return (out, true)
   }
 
   private static func string(_ el: AXUIElement, _ attr: String) -> String? {

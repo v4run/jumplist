@@ -39,4 +39,21 @@ private func cand(
     @Test func unresolvedSmallWindowRejected() {
         #expect(isSwitchable(cand(hasAX: false, role: nil, subrole: nil, width: 80, height: 80)) == false)
     }
+
+    @Test func completeResolutionDropsUnresolvedStrips() {
+        let cands = [
+            cand(isFullScreen: true),
+            cand(hasAX: false, role: nil, subrole: nil, width: 1512, height: 158),
+            cand(),
+        ]
+        #expect(switchableWindows(cands, resolutionComplete: true) == [0, 2])
+    }
+    @Test func incompleteResolutionKeepsLargeUnresolved() {
+        let cands = [
+            cand(),
+            cand(hasAX: false, role: nil, subrole: nil, width: 1440, height: 900),
+            cand(hasAX: false, role: nil, subrole: nil, width: 80, height: 80),
+        ]
+        #expect(switchableWindows(cands, resolutionComplete: false) == [0, 1])
+    }
 }
