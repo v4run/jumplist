@@ -76,7 +76,9 @@ matches. Remove Jumplist from the Accessibility list, add it again, and relaunch
 
 The config file is `~/.config/jumplist/config.toml`. It is created with the defaults if it is
 missing. Edits are picked up automatically, and the menu also has **Reload Config**. Any problems
-are listed under `Config: N warnings` in the menu.
+are listed under `Config: N warnings` in the menu. The file stays the source of truth: the
+[Settings window](#settings-window) is a front end for it (see the design in
+[`docs/superpowers/specs/2026-12-05-jumplist-settings-design.md`](../docs/superpowers/specs/2026-12-05-jumplist-settings-design.md)).
 
 ```toml
 # Top-level settings come before any [section].
@@ -89,12 +91,25 @@ prev_in_group = "alt-["
 next_group    = "alt-}"
 prev_group    = "alt-{"
 last          = "alt-`"
+
+[ui]
+switch_popup   = true        # show the HUD after a hotkey switch
+key_hints      = true        # show hint lines in the overlay
+overlay_screen = "focused"   # "focused" or "mouse"
 ```
 
 - `groups` must come before `[keys]`. It can span several lines (`groups = [` … `]`, with
   comments and a trailing comma). Strings can be `"double"` or `'single'` quoted.
 - A chord is modifiers (`cmd`, `alt`/`opt`, `ctrl`, `shift`) plus a key, joined with `-`. Keys
   use US-ANSI positions. Shifted symbols imply Shift, so `alt-}` is ⌥⇧].
+- **`[ui]`** is optional, and every key in it is too. Missing keys keep the defaults shown
+  above. `switch_popup = false` turns off the [switch HUD](#switch-hud). `key_hints = false` hides
+  the overlay's hint lines (the tag-mode hint and the first-run "press `t`" hint).
+  `overlay_screen = "focused"` opens the overlay and the HUD on the screen of the focused window,
+  and `"mouse"` opens them on the mouse's screen. A bad value (not `true`/`false`, or an unknown
+  `overlay_screen`) or an unknown key is ignored, keeps the default, and adds a warning such as
+  `line 12: overlay_screen must be "focused" or "mouse"`. Changes apply right away, with no
+  restart.
 - **Group names persist.** Names and their order live in `groups`, and `t` offers them all,
   including groups that are empty right now. A group with no windows is **hidden**: its column
   does not show, but the group is kept. Tagging a window into it, or `t` and its name, brings it
@@ -119,6 +134,42 @@ last          = "alt-`"
 - `other` is reserved (any case). Group names are trimmed, and names that are empty or that
   repeat another group's (any case) are rejected.
 
+## Settings window
+
+Choose **Settings…** (⌘,) in the menu-bar menu to open it. There is one window, and ⌘W closes it.
+It has two tabs.
+
+**General**
+
+- **Launch at login.** See [Launch at login](#launch-at-login).
+- **Show switch popup** (`switch_popup`) and **Show key hints** (`key_hints`).
+- **Overlay opens on** (`overlay_screen`): the screen of the focused window, or the screen with
+  the mouse pointer.
+- **Open config.toml** opens the file in your editor.
+
+**Keys** lists the six hotkeys. To change one:
+
+- Click its shortcut. The field reads `Type shortcut…`. Press the new combination, and it is
+  saved at once.
+- Esc cancels. Clicking anywhere else also ends the recording.
+- The combination needs ⌘, ⌥ or ⌃ (Shift alone is not enough). Otherwise the row shows
+  `Add ⌘, ⌥ or ⌃`.
+- A combination that another action already uses is rejected, and the row names the owner
+  (`Already used by Next group`). Nothing is written.
+- The ⟲ button on a row restores that hotkey's default. It is greyed out when the hotkey already
+  has its default.
+- **Restore defaults** resets all six at once.
+
+Global hotkeys are paused while a field is recording and while the Settings window is focused, so
+pressing ⌥⇥ in a field records it instead of opening the overlay. They work again as soon as the
+window loses focus or closes.
+
+**The window and `config.toml`.** The file stays the source of truth. A change in the window
+rewrites only the lines it changes, in `[keys]` or `[ui]`, and keeps your comments, your
+`groups` and the rest as they are. A missing `[keys]` or `[ui]` section is added. A chord that
+contains `"` or `\` is written single-quoted (`'alt-"'`) so that it reads back as typed. If you
+edit the file by hand, the window follows the edit.
+
 ## Global hotkeys (defaults)
 
 | Keys | Action |
@@ -128,7 +179,7 @@ last          = "alt-`"
 | ⌥} / ⌥{ | Next / previous group (wraps). Goes to the item you used last in that group. |
 | ⌥` | Switch back to the previously active item |
 
-Hotkeys ignore auto-repeat. Each switch by a global hotkey shows a small HUD (below).
+You can change these in Settings → Keys, or in `[keys]`. Hotkeys ignore auto-repeat. Each switch by a global hotkey shows a small HUD (below).
 
 ## Switch HUD
 
@@ -220,11 +271,17 @@ the text-field keys above work. Enter renames the group, keeping its members, al
 position (the group's last-used item is kept too). An empty name, `other`, or another group's
 name (any case) keeps the prompt open. Esc cancels.
 
-## Launch at Login
+## Launch at login
 
-Toggle **Launch at Login** in the menu. Before you do, copy `build/Jumplist.app` to
+Turn on **Launch at login** in Settings → General. macOS stores this choice, not
+`config.toml`, so the file never mentions it. Before you turn it on, copy `build/Jumplist.app` to
 `/Applications` and launch it from there. `build/` is deleted and rebuilt on every bundle, so a
 login item that points into it breaks.
+
+If macOS wants your approval, the window shows `Needs approval in System Settings` with an
+**Open Login Items…** button. The toggle counts as on while approval is pending. Approve Jumplist
+there, and the window updates when you come back to it. If macOS refuses the change, the error
+shows under the toggle.
 
 ## Environment variables
 
@@ -232,6 +289,10 @@ login item that points into it breaks.
   touch your real config.
 - `JUMPLIST_SNAPSHOT=/path/out.png` works in debug builds only. It renders the overlay with fake
   data to `out.png`, `out-filter.png` and `out-tag.png`, then exits.
+- `JUMPLIST_SETTINGS_SNAPSHOT=/path/out.png` works in debug builds only. It renders the Settings
+  window to `out.png` (General tab), `out-approval.png` (launch at login awaiting approval, with
+  an error) and `out-keys.png` (Keys tab with a conflict error and a recording field), then
+  exits. It writes nothing to your config.
 - `JUMPLIST_DUMP_WINDOWS=/path/out.json` works in debug builds only. It writes the windows of
   every regular app (as Jumplist sees them) to a JSON file, then exits.
 - `JUMPLIST_FOCUS_TEST=<windowID>` (or `<pid>:0` for a windowless app item) works in debug
