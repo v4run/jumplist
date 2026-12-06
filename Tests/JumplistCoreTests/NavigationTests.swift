@@ -32,7 +32,7 @@ private let cols = [col("a", [k(1), k(2), k(3)]), col("b", [k(4)]), col("other",
 @Test func historyTracksPreviousAndToggle() {
     var h = History(); h.recordActivation(k(1), group: "a"); h.recordActivation(k(1), group: "a"); h.recordActivation(k(4), group: "b")
     #expect(h.previous == k(1)); #expect(toggleTarget(history: h, columns: cols) == k(1))
-    h.forget(k(1)); #expect(h.previous == nil); #expect(toggleTarget(history: h, columns: cols) == nil)
+    h.forget(k(1)); #expect(h.previous == nil); #expect(toggleTarget(history: h, columns: cols) == nil)  // nothing older
 }
 
 @Test func historyForgetsPrunedKeys() {
@@ -105,4 +105,38 @@ private let anchorCols = [col("a", [k(1, 10), k(2, 20)]), col("other", [k(1, 11)
 @Test func groupNumberEmptyGroupIsNil() {
   let cols = [col("a", [], number: 1)]
   #expect(targetGroupNumber(1, columns: cols, history: History()) == nil)
+}
+
+// Toggle target ("previous window") robustness: it must never be the current window, and must
+// not get stuck when the previous one goes away.
+@Test func toggleFallsBackToOlderWindowsWhenThePreviousCloses() {
+  let cols = [col("a", [k(1), k(2), k(3)])]
+  var h = History()
+  h.recordActivation(k(1), group: "a"); h.recordActivation(k(2), group: "a"); h.recordActivation(k(3), group: "a")
+  #expect(toggleTarget(history: h, columns: cols) == k(2))
+  h.forget(k(2))
+  #expect(toggleTarget(history: h, columns: cols) == k(1))  // was nil: the tap reselected k3
+}
+@Test func toggleSkipsUnlistedAndCurrentWindows() {
+  var h = History()
+  h.recordActivation(k(1), group: "a"); h.recordActivation(k(2), group: "a"); h.recordActivation(k(3), group: "a")
+  // k2 not listed (e.g. on a filtered-out state): the next older listed one.
+  #expect(toggleTarget(history: h, columns: [col("a", [k(1), k(3)])]) == k(1))
+  // Back and forth: every toggle alternates, the current window is never the target.
+  h.recordActivation(k(2), group: "a")
+  #expect(toggleTarget(history: h, columns: [col("a", [k(1), k(2), k(3)])]) == k(3))
+  h.recordActivation(k(3), group: "a")
+  #expect(toggleTarget(history: h, columns: [col("a", [k(1), k(2), k(3)])]) == k(2))
+}
+@Test func historyRememberesALimitedRecentList() {
+  var h = History()
+  for i in 1...40 { h.recordActivation(k(Int32(i)), group: "a") }
+  #expect(h.recent.count <= 20); #expect(h.recent.first == k(39)); #expect(h.current == k(40))
+  #expect(!h.recent.contains(k(40)))
+}
+@Test func replaceCurrentDropsTheStandInEverywhere() {
+  var h = History()
+  h.recordActivation(k(1), group: "a"); h.recordActivation(k(2), group: "a")
+  h.replaceCurrent(k(1), group: "a")
+  #expect(h.current == k(1)); #expect(!h.recent.contains(k(1)))
 }

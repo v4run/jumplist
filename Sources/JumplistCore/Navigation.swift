@@ -2,20 +2,30 @@ import Foundation
 
 public struct History: Equatable, Sendable {
     public private(set) var current: WindowKey?
-    public private(set) var previous: WindowKey?
+    /// Earlier windows, most recent first (never `current`, no repeats, at most `recentLimit`).
+    /// A closed one drops out and the one before it takes its place, so "previous window" never
+    /// runs dry while older windows remain.
+    public private(set) var recent: [WindowKey]
     public private(set) var lastUsedInGroup: [String: WindowKey]
+
+    static let recentLimit = 20
+
+    /// The window before `current`.
+    public var previous: WindowKey? { recent.first }
 
     public init() {
         current = nil
-        previous = nil
+        recent = []
         lastUsedInGroup = [:]
     }
 
     /// `group` is the group name, or `otherGroupName` for untagged instances.
     public mutating func recordActivation(_ key: WindowKey, group: String) {
         if key != current {
-            previous = current
+            if let c = current { recent.insert(c, at: 0) }
             current = key
+            recent.removeAll { $0 == key }
+            if recent.count > Self.recentLimit { recent.removeLast(recent.count - Self.recentLimit) }
         }
         lastUsedInGroup[group] = key
     }
@@ -31,7 +41,7 @@ public struct History: Equatable, Sendable {
     /// replaces it without making the stand-in the previous item.
     public mutating func replaceCurrent(_ key: WindowKey, group: String) {
         current = key
-        if previous == key { previous = nil }
+        recent.removeAll { $0 == key }
         lastUsedInGroup[group] = key
     }
 
@@ -43,7 +53,7 @@ public struct History: Equatable, Sendable {
 
     public mutating func forget(_ key: WindowKey) {
         if current == key { current = nil }
-        if previous == key { previous = nil }
+        recent.removeAll { $0 == key }
         lastUsedInGroup = lastUsedInGroup.filter { $0.value != key }
     }
 }
@@ -102,10 +112,10 @@ public func targetGroupNumber(_ n: Int, columns: [Column], history: History) -> 
     return pick(col, history)
 }
 
-/// The previously active instance, if it is still listed.
+/// The most recently active instance that is still listed and isn't the current one: ⌥` and the
+/// held overlay's starting selection (⌘⇥ semantics).
 public func toggleTarget(history: History, columns: [Column]) -> WindowKey? {
-    guard let p = history.previous,
-          columns.contains(where: { $0.items.contains { $0.key == p } }) else { return nil }
-    return p
+    let listed = Set(columns.flatMap { $0.items.map(\.key) })
+    return history.recent.first { $0 != history.current && listed.contains($0) }
 }
 

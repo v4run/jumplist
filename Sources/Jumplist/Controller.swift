@@ -69,6 +69,10 @@ final class Controller {
   /// Whether recording that anchor moved `history.current` (false when the anchor already was
   /// current, e.g. ⌘N: the new window's stand-in is the window it was opened from).
   private var anchorShiftedHistory = false
+  /// A window Jumplist switched to and already recorded as current, until macOS reports a focus
+  /// change: meanwhile the tracker's focus is stale, so `windowsChanged` must not "correct" the
+  /// history back to it.
+  private var awaitingFocus: WindowKey?
 
   private let tapState = OSAllocatedUnfairLock(initialState: TapState())
   private var tap: EventTap?
@@ -240,6 +244,7 @@ final class Controller {
   /// History records anchors (listed items), so ⌥` and group jumps work even while the focused
   /// window itself isn't listed.
   func focused(_ key: WindowKey) {
+    awaitingFocus = nil
     guard let anchor = anchorKey(focused: key, columns: columns()) else { return }
     anchoredFocus = key
     anchorShiftedHistory = anchor != history.current
@@ -264,7 +269,8 @@ final class Controller {
     store.prune(keeping: keys, alive: alive)
     syncLabels()
     let cols = columns()
-    if let f = tracker.focusedKey {
+    if awaitingFocus != nil, tracker.focusedKey == awaitingFocus { awaitingFocus = nil }
+    if awaitingFocus == nil, let f = tracker.focusedKey {
       if f != anchoredFocus {
         focused(f)  // focus was recorded before its app had anything listed
       } else if let a = anchorKey(focused: f, columns: cols), a != history.current {
@@ -503,6 +509,12 @@ final class Controller {
       }
     }
     Focus.activate(key, window: window, reopen: reopen || ui.windowless == .reopen)
+    // Recorded now, not when macOS reports the focus change: that report can lag (or never come,
+    // e.g. some apps across Spaces), and a quick second ⌘⇥ would otherwise start on the window
+    // it just switched to. A different window actually taking focus is recorded when reported.
+    history.recordActivation(key, group: store.group(of: key) ?? otherGroupName)
+    // Already focused (no change will be reported): nothing to wait for.
+    awaitingFocus = tracker.focusedKey == key ? nil : key
     return true
   }
 
