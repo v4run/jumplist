@@ -8,6 +8,13 @@ import Testing
   #expect(h.modifiersChanged(to: []) == true)
   #expect(h.modifiersChanged(to: []) == false); #expect(!h.isHolding)  // once
 }
+// A quick tap can be released before the opener runs: it must still see a held open.
+@Test func openedHeldOutlivesTheRelease() {
+  var h = HoldToSwitch(); h.opened(holding: [.alt]); _ = h.modifiersChanged(to: [])
+  #expect(!h.isHolding); #expect(h.openedHeld)
+  h.reset(); #expect(!h.openedHeld)
+  h.opened(holding: []); #expect(!h.openedHeld)
+}
 @Test func noModifierNeverSwitches() {
   var h = HoldToSwitch(); h.opened(holding: []); #expect(!h.isHolding)
   #expect(h.modifiersChanged(to: []) == false)

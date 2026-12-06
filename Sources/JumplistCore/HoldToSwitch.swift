@@ -4,12 +4,15 @@
 public struct HoldToSwitch: Equatable, Sendable {
   private var held: Set<Modifier> = []
   private var holding = false
+  /// Opened by a held chord: stays true after the release, until `reset` (the overlay hides). The
+  /// opener reads this, not `isHolding`: a quick tap may be released before it runs.
+  public private(set) var openedHeld = false
 
   public init() {}
 
   /// The overlay opened while `m` was held. An empty `m` means no hold.
   public mutating func opened(holding m: Set<Modifier>) {
-    held = m; holding = !m.isEmpty
+    held = m; holding = !m.isEmpty; openedHeld = holding
   }
 
   /// True while the opening modifiers are still held.
@@ -22,5 +25,5 @@ public struct HoldToSwitch: Equatable, Sendable {
     return true
   }
 
-  public mutating func reset() { held = []; holding = false }
+  public mutating func reset() { held = []; holding = false; openedHeld = false }
 }

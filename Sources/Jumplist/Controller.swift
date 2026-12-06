@@ -499,7 +499,7 @@ final class Controller {
       // opening (e.g. a menu) cannot be held, so it can never switch on release.
       if !s.overlayVisible { s.hold.opened(holding: []) }
       s.overlayVisible = true
-      return s.hold.isHolding
+      return s.hold.openedHeld
     }
     // Held like ⌘⇥: start on the previous window, so a quick tap flips back.
     let initial = holding ? toggleTarget(history: history, columns: cols) ?? focusAnchor(cols) : focusAnchor(cols)
