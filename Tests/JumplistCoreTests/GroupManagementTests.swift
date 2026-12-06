@@ -62,12 +62,12 @@ import Testing
   s.moveGroupName("nope", by: 1); #expect(s.groupNames == ["a", "b", "c"])
 }
 
-@Test func deleteGroupSendsMembersToOtherAndDropsAliases() {
+@Test func deleteGroupSendsMembersToOtherKeepingAliases() {
   var s = GroupStore(groupNames: ["a", "b"])
   s.tag(k(1), into: "a", alias: "x"); s.tag(k(2), into: "b", alias: "y")
   s.deleteGroup("A")
   #expect(s.groupNames == ["b"])
-  #expect(s.group(of: k(1)) == nil); #expect(s.alias(of: k(1)) == nil)
+  #expect(s.group(of: k(1)) == nil); #expect(s.alias(of: k(1)) == "x")
   #expect(s.alias(of: k(2)) == "y")
   let cols = s.columns(for: [inst(1, "A"), inst(2, "B")])
   #expect(cols.map(\.name) == ["b", "other"]); #expect(cols[0].number == 1)
@@ -130,7 +130,7 @@ private let mcols = [col("api", [k(1), k(2)], number: 1), col("web", [k(3)], num
   #expect(s.handle(.ctrlD) == .deleteGroup("api"))
   guard case .tag(let p) = s.mode else { Issue.record("left tag mode"); return }
   #expect(p.groupInput == ""); #expect(p.groupSelected == false); #expect(p.highlighted == 0)
-  #expect(s.handle(.enter) == .untag(k(1)))
+  #expect(s.handle(.enter) == .tag(k(1), group: "other", alias: nil))
 }
 
 @Test func ctrlDClampsHighlightToRemainingOptions() {

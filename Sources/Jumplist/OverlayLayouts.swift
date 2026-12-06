@@ -55,20 +55,39 @@ enum LayoutMetrics {
   static let listHeaderHeight: CGFloat = 24
   /// A row in the list (the row plus its spacing).
   static let listRowHeight: CGFloat = OverlayMetrics.rowHeight + OverlayMetrics.rowSpacing
-  /// Strip: icon size (⌘⇥'s), one icon cell (tile padding included) and the gap between cells.
-  static let stripIcon: CGFloat = 96
-  static let stripCellWidth: CGFloat = stripIcon + 16
-  static let stripCellSpacing: CGFloat = 6
-  /// Strip: gap on each side of the divider between clusters.
-  static let stripClusterSpacing: CGFloat = 16
-  static let stripHeaderHeight: CGFloat = 16
-  /// Strip: a cluster's narrowest width (so short headers like "2 COMMS" fit over one icon).
-  static let stripMinCluster: CGFloat = 112
+  /// Strip, after Tahoe's ⌘⇥ (Dock.app's constants at a 128 pt icon): the largest icon, the
+  /// smallest it narrows to before icons scroll, the widest row before they narrow, the gap
+  /// between icons and the padding around the row.
+  static let stripMaxIcon: CGFloat = 128
+  static let stripMinIcon: CGFloat = 56
+  static let stripMaxRow: CGFloat = 1280
+  static let stripGap: CGFloat = 6
+  static let stripPadding: CGFloat = 24
+  /// Corner radii at a 128 pt icon, scaled by icon / 128: the panel's and the selection square's.
+  static let stripPanelRadius: CGFloat = 58
+  static let stripSelectionRadius: CGFloat = 33.28
+  /// The selection square: the icon's rect inset by ceil(icon / 32).
+  static func stripSelectionInset(_ icon: CGFloat) -> CGFloat { (icon / 32).rounded(.up) }
+  /// The app's name under the selected icon, as ⌘⇥ draws it: a 16 pt line directly under the
+  /// icon, inside the bottom padding (8 pt below it), at most 280 pt wide.
+  static let stripNameLine: CGFloat = 16
+  static let stripNameWidth: CGFloat = 280
+  /// The top padding with group names over the clusters (else `stripPadding`).
+  static let stripTopWithNames: CGFloat = 40
+  /// How far the name under the selected icon stays inside the row's edges (clear of the panel's
+  /// rounded ends, whose curve reaches into the bottom padding). A long name under an end icon
+  /// shifts inward by as much as it needs.
+  static let stripNameInset: CGFloat = 6
+  /// Padding added inside the panel's own (`OverlayMetrics.panelPadding`) at the sides.
+  static let stripExtraInset: CGFloat = stripPadding - OverlayMetrics.panelPadding
+  /// The gap on each side of the divider between clusters.
+  static let stripDividerGap: CGFloat = 12
   /// Strip: an edge "◂ n more" label and its gap.
   static let stripMoreWidth: CGFloat = 84
-
-  /// Padding, icon, chip (20 + 4 spacing), focus dot (4 + 4 spacing), padding.
-  static func stripCellHeight(chips: Bool) -> CGFloat { 8 + stripIcon + (chips ? 24 : 0) + 8 + 8 }
+  /// Everything in the row but the icons and their gaps: the dividers and their gaps.
+  static func stripDividers(_ clusters: Int) -> CGFloat {
+    CGFloat(max(clusters - 1, 0)) * (2 * stripDividerGap + 1)
+  }
 }
 
 /// One line of the list layout: a section header (column index) or an item (column, row).
@@ -178,7 +197,50 @@ struct ListLayout: View {
   }
 }
 
-/// Mockup C: clusters of big icons per group, the selected window's `app — title` underneath.
+/// The selected strip cell's bounds, for placing its name under it.
+private struct SelectedCellKey: PreferenceKey {
+  static let defaultValue: Anchor<CGRect>? = nil
+  static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+    value = value ?? nextValue()
+  }
+}
+
+/// Places its one subview at its ideal width (at most `stripNameWidth`), centred on `centerX`
+/// but kept `inset` inside the container's edges.
+private struct ClampedCenter: Layout {
+  let centerX: CGFloat
+  let inset: CGFloat
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    proposal.replacingUnspecifiedDimensions()
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    guard let view = subviews.first else { return }
+    let room = max(0, min(LayoutMetrics.stripNameWidth, bounds.width - 2 * inset))
+    let size = view.sizeThatFits(ProposedViewSize(width: room, height: nil))
+    let x = min(max(bounds.minX + centerX - size.width / 2, bounds.minX + inset), bounds.maxX - inset - size.width)
+    view.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: size.width, height: size.height))
+  }
+}
+
+/// The window's name (`displayName`), as ⌘⇥ shows the app's: 13 pt semibold on one line.
+private struct StripName: View {
+  let name: String
+
+  var body: some View {
+    Text(name)
+      .font(.system(size: 13, weight: .semibold))
+      .foregroundStyle(.primary)
+      .lineLimit(1)
+      .truncationMode(.tail)
+      .frame(height: LayoutMetrics.stripNameLine)
+  }
+}
+
+/// The strip, like Tahoe's ⌘⇥: one row of icons on glass, the selected window's name (app,
+/// alias or title) under its icon, group names centred over their groups, short dividers between them. Icons
+/// narrow to fit the screen before they scroll.
 struct StripLayout: View {
   let model: OverlayModel
 
@@ -192,76 +254,74 @@ struct StripLayout: View {
     let clusters = columns.indices.filter { c in
       model.stripWindow == nil || shown.contains { $0.col == c }
     }
+    let icon = model.stripIcon
     let chips = showsChips(state)
+    let names = !model.hideGroupHeaders
+    let inner = OverlayMetrics.panelPadding
     HStack(alignment: .center, spacing: 10) {
       moreLabel(range.lowerBound, leading: true)
-      HStack(alignment: .top, spacing: LayoutMetrics.stripClusterSpacing) {
+      HStack(alignment: .center, spacing: LayoutMetrics.stripDividerGap) {
         ForEach(Array(clusters.enumerated()), id: \.element) { i, c in
           if i > 0 {
             Rectangle()
-              .fill(Color.primary.opacity(0.12))
-              .frame(width: 1, height: (model.hideGroupHeaders ? 0 : LayoutMetrics.stripHeaderHeight + 6) + LayoutMetrics.stripCellHeight(chips: chips))
+              .fill(Color.primary.opacity(0.18))
+              .frame(width: 1, height: (icon * 0.45).rounded())
           }
-          cluster(
-            columns[c], index: c, rows: shown.filter { $0.col == c }.map(\.row), state: state, chips: chips,
-            header: !model.hideGroupHeaders)
+          let column = columns[c]
+          let rows = shown.filter { $0.col == c }.map(\.row)
+          let keys = rows.map { column.items[$0].key }
+          HStack(alignment: .center, spacing: LayoutMetrics.stripGap) {
+            ForEach(rows, id: \.self) { r in
+              let item = column.items[r]
+              IconCell(
+                item: item, icon: icon, isSelected: c == state.col && r == state.row, showLabel: chips)
+              .anchorPreference(key: SelectedCellKey.self, value: .bounds) {
+                c == state.col && r == state.row ? $0 : nil
+              }
+              .reportsFrame(of: item.key)
+              .dragDecoration(item, in: column, shown: keys, drag: model.drag, axis: .horizontal)
+            }
+          }
+          .overlay(alignment: .top) {
+            if names { groupName(column, isCurrent: c == state.col) }
+          }
+          .reportsGroupFrame(column)
         }
       }
       moreLabel(positions.count - range.upperBound, leading: false)
     }
-    .frame(minWidth: 360)
-    .padding(.bottom, 30)
-    .overlay(alignment: .bottom) { caption(state.selectedKey, columns) }
-  }
-
-  private func cluster(
-    _ column: Column, index: Int, rows: [Int], state: OverlayState, chips: Bool, header: Bool
-  ) -> some View {
-    let isCurrent = index == state.col
-    return VStack(spacing: 6) {
-      if header { HStack(spacing: 5) {
-        if let n = column.number {
-          Text("\(n)")
-            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-            .foregroundStyle(.tertiary)
-        }
-        Text(column.name.uppercased())
-          .font(.system(size: 11, weight: .semibold))
-          .tracking(0.8)
-          .foregroundStyle(isCurrent && !column.isOther ? AnyShapeStyle(Color.accentText) : AnyShapeStyle(.secondary))
-          .lineLimit(1)
-      }
-      .frame(height: LayoutMetrics.stripHeaderHeight) }
-      HStack(spacing: LayoutMetrics.stripCellSpacing) {
-        let shown = rows.map { column.items[$0].key }
-        ForEach(rows, id: \.self) { r in
-          let item = column.items[r]
-          IconCell(
-            item: item, isSelected: isCurrent && r == state.row, isFocused: item.key == model.focusedKey,
-            showLabel: chips)
-          .reportsFrame(of: item.key)
-          .dragDecoration(item, in: column, shown: shown, drag: model.drag, axis: .horizontal)
+    .frame(minWidth: shown.count <= 1 ? LayoutMetrics.stripNameWidth : 0)
+    .overlayPreferenceValue(SelectedCellKey.self) { anchor in
+      // The selected window's name, centred under its icon like ⌘⇥'s and shifted only as far as
+      // needed to stay clear of the panel's rounded ends.
+      GeometryReader { g in
+        if let anchor, let item = state.selectedKey.flatMap({ key in
+          columns.lazy.flatMap(\.items).first { $0.key == key }
+        }) {
+          let cell = g[anchor]
+          ClampedCenter(centerX: cell.midX, inset: LayoutMetrics.stripNameInset) {
+            StripName(name: displayName(of: item, among: columns.flatMap(\.items)))
+          }
+          .frame(width: g.size.width, height: LayoutMetrics.stripNameLine, alignment: .top)
+          .offset(y: cell.maxY)
         }
       }
     }
-    .frame(minWidth: LayoutMetrics.stripMinCluster)
-    .reportsGroupFrame(column)
+    .padding(.horizontal, LayoutMetrics.stripExtraInset)
+    .padding(.top, (names ? LayoutMetrics.stripTopWithNames : LayoutMetrics.stripPadding) - inner)
+    .padding(.bottom, LayoutMetrics.stripPadding - inner)
   }
 
-  /// `Ghostty — ~/src/api`, centred; never widens the panel (it sits in an overlay).
-  @ViewBuilder
-  private func caption(_ key: WindowKey?, _ columns: [Column]) -> some View {
-    if let key, let item = columns.lazy.flatMap(\.items).first(where: { $0.key == key }) {
-      let name = Text(item.title).fontWeight(.medium).foregroundStyle(.primary)
-      let rest = (item.subtitle?.isEmpty ?? true)
-        ? Text("") : Text(" — " + item.subtitle!).foregroundStyle(.secondary)
-      Text("\(name)\(rest)")
-        .font(.system(size: 15))
-        .lineLimit(1)
-        .truncationMode(.tail)
-        .frame(maxWidth: .infinity)
-        .frame(height: 20)
-    }
+  /// The group's name centred over its icons, in the top padding; the current group's brighter.
+  private func groupName(_ column: Column, isCurrent: Bool) -> some View {
+    Text(column.name.uppercased())
+      .font(.system(size: 10, weight: .semibold))
+      .tracking(1.0)
+      .foregroundStyle(isCurrent ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+      .lineLimit(1)
+      .fixedSize()
+      .frame(height: 12)
+      .offset(y: -25)  // in the top padding, 13 pt above the icons (the mockup's spacing)
   }
 
   /// `◂ 12 more` / `5 more ▸`: icons scrolled off that side.
@@ -279,53 +339,57 @@ struct StripLayout: View {
   }
 }
 
-/// One strip icon: the app icon on a grey ⌘⇥-style tile when selected, its jump label under it, a dot
-/// under that for the focused window, a small glyph for minimized/hidden/windowless/unresolved.
+/// One strip icon: the app icon on Tahoe's flat selection square when selected (its name is drawn
+/// by `StripLayout`); the jump label as a keycap badge on the icon's corner; a glyph
+/// for minimized/hidden/windowless/unresolved on the other corner.
 private struct IconCell: View {
   let item: Item
+  let icon: CGFloat
   let isSelected: Bool
-  let isFocused: Bool
   let showLabel: Bool
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
-    VStack(spacing: 4) {
-      Image(nsImage: AppIcons.icon(for: item.pid))
-        .resizable()
-        .interpolation(.high)
-        .frame(width: LayoutMetrics.stripIcon, height: LayoutMetrics.stripIcon)
-        .overlay(alignment: .bottomTrailing) {
-          if let glyph = flagGlyphs(item).first {
-            Image(systemName: glyph)
-              .font(.system(size: 14, weight: .semibold))
-              .foregroundStyle(.primary)
-              .padding(3)
-              .background(Circle().fill(.regularMaterial))
-          }
+    let scale = icon / LayoutMetrics.stripMaxIcon
+    Image(nsImage: AppIcons.icon(for: item.pid))
+      .resizable()
+      .interpolation(.high)
+      .frame(width: icon, height: icon)
+      .opacity(item.flags.isEmpty ? 1 : 0.6)
+      .overlay(alignment: .bottomLeading) {
+        if let glyph = flagGlyphs(item).first {
+          Image(systemName: glyph)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.primary)
+            .padding(4)
+            .background(Circle().fill(.regularMaterial))
         }
-        .opacity(item.flags.isEmpty ? 1 : 0.6)
-      if showLabel {
-        Text(item.label ?? "")
-          .font(.system(size: 13, weight: .semibold, design: .monospaced))
-          .foregroundStyle(isSelected ? Color.white : Color.accentText)
-          .frame(width: OverlayMetrics.chipWidth + 6, height: 20)
-          .background(
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
-              // Selected: an opaque accent chip, so white text reads on the translucent tile in
-              // light mode too.
-              .fill(item.label == nil ? Color.clear : (isSelected ? accent : accent.opacity(0.18)))
-          )
       }
-      Circle()
-        .fill(isFocused ? (isSelected ? Color.primary : accent) : Color.clear)
-        .frame(width: 4, height: 4)
-    }
-    .padding(8)
-    .frame(width: LayoutMetrics.stripCellWidth, height: LayoutMetrics.stripCellHeight(chips: showLabel))
-    .background(
-      // ⌘⇥'s selection: a neutral grey tile (white in dark, black in light), not the accent.
-      RoundedRectangle(cornerRadius: 18, style: .continuous)
-        .fill(isSelected ? Color.primary.opacity(scheme == .dark ? 0.16 : 0.10) : Color.clear)
-    )
+      .overlay(alignment: .bottomTrailing) {
+        if showLabel, let label = item.label {
+          Text(label)
+            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 5)
+            .frame(minWidth: 20, minHeight: 18)
+            .background(
+              // Selected: the accent; otherwise a dark keycap that reads on any icon.
+              RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(isSelected ? accent : Color.black.opacity(0.72))
+            )
+            .overlay(
+              RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5)
+            )
+            .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
+        }
+      }
+      .background {
+        // Tahoe's selection: a flat square just inside the icon's rect, white 30/255 in Dark,
+        // black 36/255 in Light.
+        RoundedRectangle(cornerRadius: LayoutMetrics.stripSelectionRadius * scale, style: .continuous)
+          .fill(isSelected ? (scheme == .dark ? Color.white.opacity(30 / 255) : Color.black.opacity(36 / 255)) : Color.clear)
+          .padding(LayoutMetrics.stripSelectionInset(icon))
+      }
   }
 }

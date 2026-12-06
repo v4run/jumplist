@@ -133,12 +133,12 @@ private let cols: [Column] = [
     #expect(p2.aliasInput == ""); #expect(p2.groupInput == "b ")
 }
 
-@Test func emptyGroupNameUntags() {
+@Test func emptyGroupNameUntagsKeepingTheAlias() {
     var s = OverlayState(columns: cols, groupNames: ["a", "b"], selecting: k(4))
     _ = s.handle(.char("t")); _ = s.handle(.ctrlU)
     guard case .tag(let p) = s.mode else { Issue.record("not tag mode"); return }
     #expect(tagOptions(for: p, groupNames: ["a", "b"]).first == .untag)
-    #expect(s.handle(.enter) == .untag(k(4))); #expect(s.mode == .normal)
+    #expect(s.handle(.enter) == .tag(k(4), group: "other", alias: "staging")); #expect(s.mode == .normal)
 }
 
 @Test func emptyGroupNameCanStillPickAGroupFromTheList() {

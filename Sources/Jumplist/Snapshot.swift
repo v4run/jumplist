@@ -95,6 +95,18 @@ enum Snapshot {
     // the app: the hosting view is laid out on the run loop, then captured with cacheDisplay.
     let base = URL(fileURLWithPath: path)
     let stem = base.deletingPathExtension().path
+    // Offscreen renders can't draw Liquid Glass; JUMPLIST_SNAPSHOT_LIVE=<seconds> instead keeps
+    // the real (glass) strip on screen that long, for a screen capture, and exits.
+    if let live = ProcessInfo.processInfo.environment["JUMPLIST_SNAPSHOT_LIVE"].flatMap(Double.init) {
+      let panel = OverlayPanel()
+      panel.layout = .strip
+      var strip = normal
+      strip.layout = .strip
+      panel.show(strip, groupNames: groups, focusedKey: focused)
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: live))
+      exit(0)
+    }
+    PanelMaterial.useGlass = false
     let panel = OverlayPanel()
     func spin(_ seconds: Double) {
       RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
@@ -156,6 +168,27 @@ enum Snapshot {
       panel.appearance = nil
     }
     shot(tag, groups, "strip-tag")
+    // The everyday setup: a few windows, only `other`, no hints, badge or letters, so the icons
+    // are full size; then its filter, tag and help states.
+    panel.layout = .strip
+    panel.showHints = false
+    panel.showModeBadge = false
+    panel.singleGroupName = false
+    var mine = OverlayState(columns: narrowColumns, groupNames: [], selecting: key(1, 103), jumpLabels: false)
+    mine.layout = .strip
+    shot(mine, [], "mine")
+    var mineFilter = mine
+    for ch in "/go" { _ = mineFilter.handle(.char(ch)) }
+    shot(mineFilter, [], "mine-filter")
+    var mineTag = mine
+    _ = mineTag.handle(.char("t"))
+    shot(mineTag, [], "mine-tag")
+    var mineHelp = mine
+    _ = mineHelp.handle(.char("?"))
+    shot(mineHelp, [], "mine-help")
+    panel.showHints = true
+    panel.showModeBadge = true
+    panel.singleGroupName = true
     // Drag and drop through synthetic mouse events: mid-drag (marker + ghost), then the drop.
     func dragShots(_ layout: OverlayLayout, _ state: OverlayState, _ dragStore: GroupStore, _ insts: [Instance], from: WindowKey,
                    to: WindowKey, firstHalf: Bool, _ suffix: String) {

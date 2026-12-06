@@ -25,6 +25,10 @@ final class OverlayModel {
   var listWindow: SliceWindow?
   /// Strip layout: the icons shown when they don't all fit 90% of the screen width.
   var stripWindow: SliceWindow?
+  /// Strip layout: the icon size, shrunk from ⌘⇥'s 96 pt so the row fits the screen.
+  var stripIcon: CGFloat = LayoutMetrics.stripMaxIcon
+  /// The panel's corner radius (the strip's follows its icon size).
+  var cornerRadius: CGFloat = OverlayMetrics.cornerRadius
   /// `[ui] key_hints`: false hides the bottom hint line in every mode and the first-run banner.
   var showHints = true
   /// `[ui] single_group_name = false` with one group shown: no group header.
@@ -75,7 +79,7 @@ enum OverlayMetrics {
   static let rowHeight: CGFloat = 32
   static let rowSpacing: CGFloat = 2
   static let iconSize: CGFloat = 22
-  static let cornerRadius: CGFloat = 16
+  static let cornerRadius: CGFloat = 22
   /// A "n more ▾" line inside a column.
   static let moreHeight: CGFloat = 18
   /// Jump-label chip width (fits two letters, so icons line up).
@@ -137,10 +141,13 @@ struct OverlayView: View {
       }
       if ModeLine.hasContent(state, showHints: model.showHints, showBadge: model.showModeBadge) {
         ModeLine(state: state, groupNames: model.groupNames, showHints: model.showHints, showBadge: model.showModeBadge)
+          // Lined up with the strip's icons, which sit further in than the other layouts' content.
+          .padding(.horizontal, model.layout == .strip ? LayoutMetrics.stripExtraInset : 0)
+          .padding(.bottom, model.layout == .strip ? LayoutMetrics.stripExtraInset : 0)
       }
     }
     .padding(OverlayMetrics.panelPadding)
-    .panelChrome(cornerRadius: OverlayMetrics.cornerRadius, reduceTransparency: model.reduceTransparency)
+    .panelChrome(cornerRadius: model.cornerRadius, reduceTransparency: model.reduceTransparency)
     .fixedSize()
     .overlay(alignment: .topLeading) {
       if let drag = model.drag, let item = columns.lazy.flatMap(\.items).first(where: { $0.key == drag.key }) {
@@ -343,7 +350,7 @@ func flagGlyphs(_ item: Item) -> [String] {
   return out
 }
 
-private struct ModeLine: View {
+struct ModeLine: View {
   let state: OverlayState
   let groupNames: [String]
   let showHints: Bool
