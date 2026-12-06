@@ -386,6 +386,7 @@ private struct TagLine: View {
         modeBadge("TAG")
         if let title = appTitle() {
           Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(.primary)
+            .lineLimit(1).fixedSize()
         }
         promptField(
           "group", prompt.groupInput, active: !prompt.editingAlias,
@@ -432,7 +433,8 @@ private struct TagLine: View {
 /// the next keystroke replaces).
 private func promptField(_ name: String, _ value: String, active: Bool, selected: Bool) -> some View {
   HStack(spacing: 4) {
-    Text(name).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+    // Never squeezed: next to the min-width value it would otherwise wrap letter by letter.
+    Text(name).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary).fixedSize()
     HStack(spacing: 0) {
       Text(value)
         .font(.system(size: 12, design: .monospaced))

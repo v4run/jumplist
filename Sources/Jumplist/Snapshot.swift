@@ -67,6 +67,13 @@ enum Snapshot {
     for ch in "/term" { _ = filter.handle(.char(ch)) }
     var tag = OverlayState(columns: columns, groupNames: groups, selecting: key(0, 101))
     _ = tag.handle(.char("t"))
+    // Only "other" visible (no tagged windows): the panel is one column wide, narrower than the
+    // tag prompt row. Regression shot for the prompt fields wrapping letter by letter.
+    let narrowInstances = Array(instances.prefix(5))
+    let narrowColumns = GroupStore(groupNames: []).columns(for: narrowInstances)
+    var tagNarrow = OverlayState(
+      columns: labeled(narrowColumns, with: book), groupNames: [], selecting: key(1, 103), jumpLabels: true)
+    _ = tagNarrow.handle(.char("t"))
     var rename = OverlayState(columns: columns, groupNames: groups, selecting: key(2, 104))
     _ = rename.handle(.char("R"))
     var help = normal
@@ -115,6 +122,10 @@ enum Snapshot {
     shot(normal, groups, "")
     shot(filter, groups, "filter")
     shot(tag, groups, "tag")
+    shot(tagNarrow, [], "tag-narrow")
+    panel.showHints = false
+    shot(tagNarrow, [], "tag-narrow-nohints")
+    panel.showHints = true
     shot(rename, groups, "rename")
     shot(help, groups, "help")
     shot(helpNoLabels, groups, "help-nolabels")
