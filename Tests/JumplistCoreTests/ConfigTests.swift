@@ -217,3 +217,15 @@ import Testing
   #expect(formatModifiers(try parseModifiers("alt-ctrl")) == "alt-ctrl")
   #expect(throws: KeyChordError.self) { try parseModifiers("ctrl-a") }
 }
+
+@Test func armedGroupJumpSkipsBlockingProblems() {
+  let keys = Config.defaults.keys
+  #expect(armedGroupJump(nil, keys: keys) == nil)
+  #expect(armedGroupJump([.shift], keys: keys) == nil)
+  #expect(armedGroupJump([.ctrl], keys: keys) == [.ctrl])  // only a warning
+  #expect(armedGroupJump([.ctrl, .alt], keys: keys) == [.ctrl, .alt])
+  var clash = keys; clash[.last] = KeyChord(keyCode: digitKeyCodes1to9[1], modifiers: [.alt])
+  #expect(armedGroupJump([.alt], keys: clash) == nil)
+  clash[.last] = KeyChord(keyCode: digitKeyCodes1to9[0], modifiers: [.ctrl])
+  #expect(armedGroupJump([.ctrl], keys: clash) == nil)  // an action clash outranks the warning
+}

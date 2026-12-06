@@ -36,3 +36,7 @@ private func summary(_ m: HudMessage) -> (String, Int, Int, String, String?)? {
     let o = summary(hudMessage(action: .last, from: k(1, 1), target: k(5), columns: hcols))
     #expect(o?.0 == "other"); #expect(o?.1 == 1); #expect(o?.2 == 1); #expect(o?.3 == "Notes"); #expect(o?.4 == nil)
 }
+
+@Test func noGroupMessage() {
+    #expect(hudNoGroup(3) == .noTarget("No group 3"))
+}

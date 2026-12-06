@@ -21,6 +21,8 @@ struct TapState: Sendable {
   var hold = HoldToSwitch()
   /// `[ui] hold_to_switch`.
   var holdToSwitch = true
+  /// `[keys] group_jump`: these modifiers plus 1–9 jump straight to that group. nil = off.
+  var groupJump: Set<Modifier>?
 }
 
 /// Why global hotkeys are paused (see `Controller.setHotkeysPaused`).
@@ -36,6 +38,8 @@ private enum TapDecision {
   case pass
   case swallow
   case hotkey(HotkeyAction)
+  /// `[keys] group_jump` plus a digit: jump straight to group `n` (1–9).
+  case groupJump(Int)
   /// The overlay chord (`back`: plus ⇧) while the overlay is open: steps the selection.
   case step(back: Bool)
   case overlayKey
@@ -101,6 +105,7 @@ final class Controller {
       handler: Self.makeTapHandler(
         state: tapState,
         perform: { [weak self] action, start in self?.perform(action, since: start) },
+        groupJump: { [weak self] n in self?.performGroupJump(n) },
         step: { [weak self] back in self?.overlayHotkeyWhileOpen(back: back) },
         release: { [weak self] in self?.holdReleased() },
         overlayEvent: { [weak self] event in self?.handleOverlayEvent(event) }),
@@ -153,9 +158,11 @@ final class Controller {
     for (action, chord) in config.keys { map[chord] = action }
     let snapshot = map
     let holdToSwitch = config.ui.holdToSwitch
+    let groupJump = armedGroupJump(config.groupJump, keys: config.keys)
     tapState.withLock { s in
       s.chords = snapshot
       s.holdToSwitch = holdToSwitch
+      s.groupJump = groupJump
       // Turning it off mid-hold must not switch on the coming release.
       if !holdToSwitch { s.hold.reset() }
     }
@@ -264,6 +271,7 @@ final class Controller {
   nonisolated private static func makeTapHandler(
     state: OSAllocatedUnfairLock<TapState>,
     perform: @escaping @MainActor @Sendable (HotkeyAction, ContinuousClock.Instant) -> Void,
+    groupJump: @escaping @MainActor @Sendable (Int) -> Void,
     step: @escaping @MainActor @Sendable (Bool) -> Void,
     release: @escaping @MainActor @Sendable () -> Void,
     overlayEvent: @escaping @MainActor @Sendable (CGEvent) -> Void
@@ -308,7 +316,14 @@ final class Controller {
           s.hold.otherKey()
           return (.overlayKey, released)
         }
-        guard let action else { return (.pass, false) }
+        guard let action else {
+          // Direct group keys: only while the overlay is closed (there, digits are counts).
+          if let mods = s.groupJump, chord.modifiers == mods,
+             let i = digitKeyCodes1to9.firstIndex(of: chord.keyCode) {
+            return (isRepeat ? .swallow : .groupJump(i + 1), false)
+          }
+          return (.pass, false)
+        }
         if isRepeat { return (.swallow, false) }  // global hotkeys ignore auto-repeat
         // Claim the keyboard now so keys typed before the panel appears go to the overlay
         // (main-queue order guarantees they are handled after it opens).
@@ -329,6 +344,9 @@ final class Controller {
         return true
       case .hotkey(let action):
         DispatchQueue.main.async { MainActor.assumeIsolated { perform(action, start) } }
+        return true
+      case .groupJump(let n):
+        DispatchQueue.main.async { MainActor.assumeIsolated { groupJump(n) } }
         return true
       case .step(let back):
         DispatchQueue.main.async { MainActor.assumeIsolated { step(back) } }
@@ -413,6 +431,24 @@ final class Controller {
       }
     } else {
       showHud(message, near: tracker.focusedKey)
+    }
+  }
+
+  /// `[keys] group_jump` + `n`: switches to group `n`'s last-used (else first) window and shows
+  /// its strip, even when that window is already focused; "No group n" when there is none.
+  func performGroupJump(_ n: Int) {
+    guard !isSettingsKey(), overlay == nil else { return }
+    let cols = columns()
+    guard let target = targetGroupNumber(n, columns: cols, history: history) else {
+      showHud(hudNoGroup(n), near: tracker.focusedKey)
+      return
+    }
+    // `from: nil`: the strip is built for the target even when it is the current window.
+    let message = hudMessage(action: .nextGroup, from: nil, target: target, columns: cols)
+    if switchTo(target) {
+      showHud(message, near: target)
+    } else {
+      showHud(hudWindowClosed, near: tracker.focusedKey)
     }
   }
 

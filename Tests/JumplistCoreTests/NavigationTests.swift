@@ -93,3 +93,16 @@ private let anchorCols = [col("a", [k(1, 10), k(2, 20)]), col("other", [k(1, 11)
     #expect(h.current == k(2, 21)); #expect(h.previous == k(1, 10))
     #expect(h.lastUsedInGroup["g"] == k(2, 21))
 }
+
+@Test func groupNumberLandsOnLastUsed() {
+  var h = History(); h.recordActivation(k(3), group: "b")
+  let cols = [col("a", [k(1)], number: 1), col("b", [k(2), k(3)], number: 2)]
+  #expect(targetGroupNumber(2, columns: cols, history: h) == k(3))
+  #expect(targetGroupNumber(1, columns: cols, history: h) == k(1))
+  #expect(targetGroupNumber(5, columns: cols, history: h) == nil)
+}
+
+@Test func groupNumberEmptyGroupIsNil() {
+  let cols = [col("a", [], number: 1)]
+  #expect(targetGroupNumber(1, columns: cols, history: History()) == nil)
+}

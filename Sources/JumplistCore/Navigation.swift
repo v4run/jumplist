@@ -78,19 +78,28 @@ public func targetInGroup(frontmost: WindowKey?, columns: [Column], _ dir: Direc
     return columns.first?.items.first?.key
 }
 
+/// Where a jump into `col` lands: its last-used instance if still present, else its first.
+private func pick(_ col: Column, _ history: History) -> WindowKey? {
+    if let last = history.lastUsedInGroup[col.name], col.items.contains(where: { $0.key == last }) {
+        return last
+    }
+    return col.items.first?.key
+}
+
 /// Jump to the adjacent column (wrapping): its last-used instance if still present, else its first.
 public func targetGroup(frontmost: WindowKey?, columns: [Column], history: History, _ dir: Direction) -> WindowKey? {
     guard !columns.isEmpty else { return nil }
-    func pick(_ col: Column) -> WindowKey? {
-        if let last = history.lastUsedInGroup[col.name], col.items.contains(where: { $0.key == last }) {
-            return last
-        }
-        return col.items.first?.key
-    }
     if let f = frontmost, let ci = columns.firstIndex(where: { $0.items.contains { $0.key == f } }) {
-        return pick(columns[step(ci, columns.count, dir)])
+        return pick(columns[step(ci, columns.count, dir)], history)
     }
-    return pick(columns[0])
+    return pick(columns[0], history)
+}
+
+/// Jump straight to the column numbered `n` (a direct group key), landing like `targetGroup`.
+/// nil when no column has that number or it is empty.
+public func targetGroupNumber(_ n: Int, columns: [Column], history: History) -> WindowKey? {
+    guard let col = columns.first(where: { $0.number == n }) else { return nil }
+    return pick(col, history)
 }
 
 /// The previously active instance, if it is still listed.

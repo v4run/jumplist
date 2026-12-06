@@ -134,5 +134,5 @@ public func formatModifiers(_ m: Set<Modifier>) -> String {
   return order.filter { m.contains($0) }.map(\.rawValue).joined(separator: "-")
 }
 
-/// US-ANSI key codes of the digits 1 through 9.
-let digitKeyCodes1to9: [UInt16] = (1...9).compactMap { keyCodes[String($0)] }
+/// US-ANSI key codes of the digits 1 through 9, in order (index 0 is "1").
+public let digitKeyCodes1to9: [UInt16] = (1...9).compactMap { keyCodes[String($0)] }

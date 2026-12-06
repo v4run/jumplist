@@ -22,6 +22,9 @@ public struct HudStrip: Equatable, Sendable {
 /// Shown when the switch target turned out to be gone.
 public let hudWindowClosed = HudMessage.noTarget("Window closed")
 
+/// Shown when a direct group key names a group that does not exist (or is empty).
+public func hudNoGroup(_ n: Int) -> HudMessage { .noTarget("No group \(n)") }
+
 /// What the switch HUD says after a global hotkey. A nil target, or one equal to `from` for the
 /// in-group and group actions, means there was nowhere to go. `position`/`total` count within the
 /// target's column; `group` is the column name (`other` for the untagged column).

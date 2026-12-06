@@ -109,7 +109,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
   /// Debug-only: `JUMPLIST_SETTINGS_SNAPSHOT=/path/out.png` renders the Settings window's
   /// General tab to `out.png`, the same with launch at login awaiting approval and an error
   /// to `out-approval.png`, the Keys tab with a conflict error and a recording field to
-  /// `out-keys.png`, then exits. Nothing is written to the config.
+  /// `out-keys.png`, direct group keys set to ⌃ (with its warning) to `out-keys-group.png`,
+  /// then exits. Nothing is written to the config.
   @MainActor
   enum SettingsSnapshot {
     static func runIfRequested() {
@@ -137,6 +138,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         KeyChord(keyCode: 48, modifiers: [.alt]), for: .nextInGroup, in: config.keys)
       model.recording = .prevGroup  // the field's recording look, without a live monitor
       settings.capture(to: URL(fileURLWithPath: stem + "-keys.png"))
+
+      model.recording = nil
+      model.errors = [:]
+      model.config.groupJump = [.ctrl]  // saved, with the ⌃1–9 warning under the row
+      settings.capture(to: URL(fileURLWithPath: stem + "-keys-group.png"))
       exit(0)
     }
   }

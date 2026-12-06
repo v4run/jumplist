@@ -135,6 +135,7 @@ prev_in_group = "alt-["
 next_group    = "alt-}"
 prev_group    = "alt-{"
 last          = "alt-`"
+group_jump    = ""           # e.g. "ctrl-alt": that chord plus 1–9 jumps to group N; "" = off
 
 [ui]
 switch_popup   = true        # show the HUD after a hotkey switch
@@ -150,6 +151,15 @@ layout         = "columns"   # "columns", "list" or "strip"
   comments and a trailing comma). Strings can be `"double"` or `'single'` quoted.
 - A chord is modifiers (`cmd`, `alt`/`opt`, `ctrl`, `shift`) plus a key, joined with `-`. Keys
   use US-ANSI positions. Shifted symbols imply Shift, so `alt-}` is ⌥⇧].
+- **`group_jump`** (in `[keys]`, off by default) takes modifiers only, such as `"ctrl-alt"`.
+  With it set, those modifiers plus `1`–`9` switch straight to the group with that
+  [column number](#configuration) without opening the overlay, landing where ⌥} would (the
+  window you used last in that group, else its first). The [switch HUD](#switch-hud) shows as for
+  ⌥}; a group that doesn't exist or is hidden shows `No group N`. The modifiers need ⌘, ⌥ or ⌃,
+  and must not make a digit chord that an action already uses; otherwise the keys stay off and
+  Settings › Keys shows why under the row. `"ctrl"` alone works but clashes with macOS's ⌃1–9 "Switch to Desktop N"
+  shortcuts (when those are on), so Settings warns about it. While the overlay is open, digits
+  keep their overlay meaning (counts).
 - **`[ui]`** is optional, and every key in it is too. Missing keys keep the defaults shown
   above. `switch_popup = false` turns off the [switch HUD](#switch-hud). `key_hints = false` hides
   the overlay's hint lines (the tag-mode hint and the first-run "press `t`" hint).
@@ -225,7 +235,14 @@ It has two tabs.
   (`Already used by Next group`). Nothing is written.
 - The ⟲ button on a row restores that hotkey's default. It is greyed out when the hotkey already
   has its default.
-- **Restore defaults** resets all six at once.
+- **Restore defaults** resets all six at once and turns **Jump to group 1–9** off.
+
+**Jump to group 1–9** (`group_jump`) is a toggle plus a modifier field. Turning it on with nothing
+saved starts recording: press any key while holding the modifiers you want (say ⌃⌥ and any key),
+and the modifiers alone are saved, shown as `⌃⌥1–9`. Click the field to record again; Esc
+cancels; a key without a modifier shows `Add ⌘, ⌥ or ⌃`. Modifiers whose digit chords another
+action uses are rejected (`Already used by …`). ⌃ alone is saved but the row warns
+`Clashes with macOS desktop shortcuts (⌃1–9)`. Turning the toggle off writes `group_jump = ""`.
 
 Global hotkeys are paused while a field is recording and while the Settings window is focused, so
 pressing ⌥⇥ in a field records it instead of opening the overlay. They work again as soon as the
@@ -245,6 +262,7 @@ edit the file by hand, the window follows the edit.
 | ⌥] / ⌥[ | Next / previous item in the frontmost item's group (wraps) |
 | ⌥} / ⌥{ | Next / previous group (wraps). Goes to the item you used last in that group. |
 | ⌥` | Switch back to the previously active item |
+| `group_jump` + 1–9 | Off by default. Switch straight to group N (see [`group_jump`](#configuration)). |
 
 You can change these in Settings → Keys, or in `[keys]`. Hotkeys ignore auto-repeat. Each switch by a global hotkey shows a small HUD (below), unless `switch_popup` is off.
 
@@ -271,6 +289,7 @@ is open. When there is nowhere to go, it shows a one-line message instead:
 - `No other window in <group>` for ⌥] / ⌥[;
 - `No other group` for ⌥} / ⌥{;
 - `No previous window` for ⌥`;
+- `No group N` for `group_jump` + N when group N doesn't exist or is hidden;
 - `Window closed` when the target went away before Jumplist could switch to it.
 
 ## Overlay keys

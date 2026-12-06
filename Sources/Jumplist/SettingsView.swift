@@ -16,6 +16,10 @@ final class SettingsModel {
   var recording: HotkeyAction?
   /// Per-row problem shown in red under the row.
   var errors: [HotkeyAction: String] = [:]
+  /// True while the "Jump to group 1–9" row is recording modifiers.
+  var recordingGroupJump = false
+  /// Why the last group-jump recording was not saved.
+  var groupJumpError: String?
   var loginStatus: SMAppService.Status = .notRegistered
   var loginError: String?
   /// Set when the last config write failed ("Couldn't save to config.toml").
@@ -90,6 +94,9 @@ final class SettingsModel {
     if new.keys != config.keys {
       errors = errors.filter { $0.key == recording }
     }
+    if (new.keys != config.keys || new.groupJump != config.groupJump), !recordingGroupJump {
+      groupJumpError = nil
+    }
     config = new
   }
 
@@ -147,15 +154,85 @@ final class SettingsModel {
     bind(chord, to: action)
   }
 
-  /// Writes all six defaults in one go (so a swapped pair never conflicts midway).
+  /// Writes all six defaults in one go (so a swapped pair never conflicts midway), and turns
+  /// direct group keys off.
   func restoreDefaults() {
     recorder.stop()
     errors = [:]
-    let values = HotkeyAction.allCases.compactMap { action -> (key: String, value: String)? in
+    groupJumpError = nil
+    var values = HotkeyAction.allCases.compactMap { action -> (key: String, value: String)? in
       guard let chord = Config.defaults.keys[action], let text = formatKeyChord(chord) else { return nil }
       return (action.rawValue, tomlStringValue(text))
     }
+    values.append(("group_jump", tomlStringValue("")))
     save("keys", values)
+  }
+
+  // MARK: Direct group keys
+
+  /// The problem shown under the "Jump to group 1–9" row: a failed recording's reason, else
+  /// what is wrong with the saved modifiers (e.g. the ⌃1–9 desktop-shortcut warning).
+  var groupJumpProblemText: String? {
+    groupJumpError ?? config.groupJump.flatMap { groupJumpProblem($0, keys: config.keys) }
+  }
+
+  /// The saved modifiers as `⌃⌥1–9`, or nil when off.
+  var groupJumpDisplay: String? {
+    guard let m = config.groupJump, let one = digitKeyCodes1to9.first else { return nil }
+    return String(displayString(KeyChord(keyCode: one, modifiers: m)).dropLast()) + "1–9"
+  }
+
+  /// The toggle: on starts recording when nothing is saved yet; off writes `""`.
+  func setGroupJump(_ on: Bool) {
+    if on {
+      if config.groupJump == nil { beginGroupJumpRecording() }
+    } else {
+      recorder.stop()
+      groupJumpError = nil
+      save("keys", [("group_jump", tomlStringValue(""))])
+    }
+  }
+
+  /// Records modifiers only: the first keyDown with a modifier ends it, taking its modifiers;
+  /// Esc (no modifiers) cancels; a bare key asks for a modifier and keeps recording.
+  func beginGroupJumpRecording() {
+    recorder.stop()
+    guard canRecord() else { return }
+    groupJumpError = nil
+    recordingGroupJump = true
+    setRecordingPaused(true)
+    recorder.start(
+      onKey: { [weak self] event in self?.recordedGroupJump(event) ?? true },
+      onEnd: { [weak self] in
+        guard let self else { return }
+        self.recordingGroupJump = false
+        self.setRecordingPaused(false)
+      })
+  }
+
+  private func recordedGroupJump(_ event: NSEvent) -> Bool {
+    let chord = KeyRecorder.chord(for: event)
+    if chord.modifiers.isEmpty {
+      if chord.keyCode == 53 {  // Esc: cancel
+        groupJumpError = nil
+        return true
+      }
+      groupJumpError = "Add ⌘, ⌥ or ⌃"
+      return false
+    }
+    bindGroupJump(chord.modifiers)
+    return true
+  }
+
+  /// Writes `m` unless it lacks ⌘⌥⌃ or clashes with an action. The ⌃1–9 clash is only a
+  /// warning: it is saved and the warning stays under the row.
+  func bindGroupJump(_ m: Set<Modifier>) {
+    if let problem = groupJumpProblem(m, keys: config.keys), problem != groupJumpDesktopClash {
+      groupJumpError = problem
+      return
+    }
+    groupJumpError = nil
+    save("keys", [("group_jump", tomlStringValue(formatModifiers(m)))])
   }
 }
 
@@ -274,6 +351,7 @@ private struct KeySettings: View {
         ForEach(HotkeyAction.allCases, id: \.self) { action in
           KeyRow(model: model, action: action)
         }
+        GroupJumpRow(model: model)
       } footer: {
         HStack {
           Text("Click a shortcut, then press the new keys. Esc cancels.")
@@ -325,6 +403,46 @@ private struct KeyRow: View {
       }
       if let error = model.errors[action] {
         Text(error).foregroundStyle(.red).font(.callout)
+      }
+    }
+  }
+}
+
+/// "Jump to group 1–9": a toggle plus a modifiers-only recorder (`[keys] group_jump`).
+private struct GroupJumpRow: View {
+  let model: SettingsModel
+
+  var body: some View {
+    let recording = model.recordingGroupJump
+    let on = model.config.groupJump != nil || recording
+    VStack(alignment: .leading, spacing: 4) {
+      HStack {
+        Toggle(
+          "Jump to group 1–9",
+          isOn: Binding(get: { on }, set: { model.setGroupJump($0) }))
+        Spacer()
+        Button {
+          model.beginGroupJumpRecording()
+        } label: {
+          Text(recording ? "Type modifiers…" : model.groupJumpDisplay ?? "Off")
+            .foregroundStyle(recording || !on ? Color.secondary : Color.primary)
+            .frame(width: 130, height: 22)
+            .background(
+              RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: .controlBackgroundColor)))
+            .overlay(
+              RoundedRectangle(cornerRadius: 5)
+                .strokeBorder(
+                  recording ? Color.accentColor : Color(nsColor: .separatorColor),
+                  lineWidth: recording ? 2 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Jump to group modifiers")
+        // Keeps the recorder aligned with the action rows' fields (their reset button).
+        Image(systemName: "arrow.counterclockwise").hidden()
+      }
+      if let problem = model.groupJumpProblemText {
+        Text(problem).foregroundStyle(.red).font(.callout)
       }
     }
   }

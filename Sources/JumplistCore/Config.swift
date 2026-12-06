@@ -463,6 +463,9 @@ public func chordProblem(_ chord: KeyChord, for action: HotkeyAction, in keys: [
   return nil
 }
 
+/// `groupJumpProblem`'s one warning (the value still works): ⌃1–9 are macOS desktop shortcuts.
+public let groupJumpDesktopClash = "Clashes with macOS desktop shortcuts (⌃1–9)"
+
 /// Why `m` plus a digit 1-9 cannot be the group-jump shortcut, or nil when it is fine.
 public func groupJumpProblem(_ m: Set<Modifier>, keys: [HotkeyAction: KeyChord]) -> String? {
   if m.isDisjoint(with: [.cmd, .alt, .ctrl]) { return "Add ⌘, ⌥ or ⌃" }
@@ -470,8 +473,16 @@ public func groupJumpProblem(_ m: Set<Modifier>, keys: [HotkeyAction: KeyChord])
   if let other = HotkeyAction.allCases.first(where: { keys[$0].map(digits.contains) ?? false }) {
     return "Already used by \(other.title)"
   }
-  if m == [.ctrl] { return "Clashes with macOS desktop shortcuts (⌃1–9)" }
+  if m == [.ctrl] { return groupJumpDesktopClash }
   return nil
+}
+
+/// The group-jump modifiers the hotkey tap should match: `m` unless it lacks ⌘⌥⌃ or clashes
+/// with an action (the ⌃1–9 desktop clash is only a warning, so it stays armed).
+public func armedGroupJump(_ m: Set<Modifier>?, keys: [HotkeyAction: KeyChord]) -> Set<Modifier>? {
+  guard let m else { return nil }
+  let problem = groupJumpProblem(m, keys: keys)
+  return problem == nil || problem == groupJumpDesktopClash ? m : nil
 }
 
 /// A TOML string value for `text` (a chord or setting written by the app): a literal
