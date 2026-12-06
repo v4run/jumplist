@@ -65,5 +65,5 @@ for f in Assets.car AppIcon.icns; do
   [ -s "$RES/$f" ] || { echo "error: $f missing from $RES" >&2; exit 1; }
 done
 
-codesign --force -s "$ID" "$APP"
+codesign --force --options runtime -s "$ID" "$APP"
 echo "Built $APP (signed with '$ID')"
