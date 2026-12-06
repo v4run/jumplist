@@ -121,7 +121,7 @@ public func toggleTarget(history: History, columns: [Column]) -> WindowKey? {
 
 
 /// The listed window frontmost in `stacking` (window IDs, front to back, as the WindowServer
-/// orders on-screen windows) not in `excluding` (the current window): the fallback for `toggleTarget` when the
+/// orders them) not in `excluding` (the current window): the fallback for `toggleTarget` when the
 /// history has nothing (just launched), so a quick ⌘⇥ still goes somewhere.
 public func windowBehind(excluding: Set<WindowKey>, stacking: [UInt32], columns: [Column]) -> WindowKey? {
     var byID: [UInt32: WindowKey] = [:]

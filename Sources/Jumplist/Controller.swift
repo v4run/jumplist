@@ -260,9 +260,11 @@ final class Controller {
         columns: columns)
   }
 
-  /// On-screen normal windows (layer 0), front to back.
+  /// Normal windows (layer 0) front to back, on every Space: windows on other Spaces keep the
+  /// place they had when last used, so this is a recency order even with one app per Space
+  /// (on-screen windows alone are only the current Space's).
   private static func stackingOrder() -> [UInt32] {
-    guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+    guard let info = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID)
       as? [[String: Any]]
     else { return [] }
     return info.compactMap { w in
@@ -561,6 +563,10 @@ final class Controller {
     }
     // Held like ⌘⇥: start on the previous window, so a quick tap flips back.
     let initial = holding ? previousWindow(cols) ?? focusAnchor(cols) : focusAnchor(cols)
+    func id(_ k: WindowKey?) -> String { k.map { "\($0.pid)/\($0.windowID.map(String.init) ?? "-")" } ?? "nil" }
+    // Why the overlay starts where it does (`log stream --level debug …` to see it).
+    log.debug(
+      "overlay open: held=\(holding) focused=\(id(self.tracker.focusedKey), privacy: .public) anchor=\(id(self.focusAnchor(cols)), privacy: .public) current=\(id(self.history.current), privacy: .public) recent=\(self.history.recent.prefix(3).map(id).joined(separator: ","), privacy: .public) toggle=\(id(toggleTarget(history: self.history, columns: cols)), privacy: .public) stacking=\(Self.stackingOrder().prefix(4).map(String.init).joined(separator: ","), privacy: .public) initial=\(id(initial), privacy: .public)")
     var state = OverlayState(
       columns: cols, groupNames: store.groupNames, selecting: initial, jumpLabels: ui.jumpLabels)
     state.layout = ui.layout
