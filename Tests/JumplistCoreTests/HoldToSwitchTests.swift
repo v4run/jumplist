@@ -1,21 +1,29 @@
 import Testing
 @testable import JumplistCore
 
-@Test func tapAndReleaseDoesNotSwitch() {
-  var h = HoldToSwitch(); h.opened(holding: [.alt]); #expect(h.modifiersChanged(to: []) == false)
-  h.chordPressed(); #expect(h.modifiersChanged(to: []) == false)  // hold already ended
-}
-@Test func secondPressThenReleaseSwitches() {
-  var h = HoldToSwitch(); h.opened(holding: [.alt]); h.chordPressed()
+// Release always picks (no arming): ⌘⇥-style.
+@Test func tapAndReleaseSwitches() {
+  var h = HoldToSwitch(); h.opened(holding: [.alt]); #expect(h.isHolding)
   #expect(h.modifiersChanged(to: [.alt, .shift]) == false)  // still held (⇧ added to step back)
-  #expect(h.modifiersChanged(to: []) == true); #expect(h.modifiersChanged(to: []) == false)
+  #expect(h.modifiersChanged(to: []) == true)
+  #expect(h.modifiersChanged(to: []) == false); #expect(!h.isHolding)  // once
 }
-@Test func otherKeyDisarms() {
-  var h = HoldToSwitch(); h.opened(holding: [.alt]); h.chordPressed(); h.otherKey()
+@Test func noModifierNeverSwitches() {
+  var h = HoldToSwitch(); h.opened(holding: []); #expect(!h.isHolding)
   #expect(h.modifiersChanged(to: []) == false)
 }
-@Test func noModifierNeverArms() {
-  var h = HoldToSwitch(); h.opened(holding: []); h.chordPressed(); #expect(h.modifiersChanged(to: []) == false)
+@Test func resetEndsTheHold() {
+  var h = HoldToSwitch(); h.opened(holding: [.cmd]); h.reset(); #expect(h.modifiersChanged(to: []) == false)
+}
+// Entering a mode keeps the overlay open past the release, even after leaving the mode.
+@Test func modesKeepTheOverlayOpen() {
+  for key: Character in ["/", "t", "R", "?"] {
+    var s = OverlayState(columns: [col("g", [k(1), k(2)])], groupNames: ["g"], selecting: k(1))
+    #expect(!s.keepsOpen)
+    _ = s.handle(.char("l")); _ = s.handle(.char("x")); #expect(!s.keepsOpen)
+    _ = s.handle(.char(key)); #expect(s.keepsOpen)
+    _ = s.handle(.escape); #expect(s.keepsOpen)
+  }
 }
 @Test func hudStripWindowsAroundTarget() {
   let c = col("a", (1...12).map { k(Int32($0), UInt32($0)) }, number: 1)

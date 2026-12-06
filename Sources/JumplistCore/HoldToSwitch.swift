@@ -1,30 +1,26 @@
-/// Tracks whether the switch popup was opened by holding a modifier and should commit on release.
-/// No clock: the caller feeds it events.
+/// Tracks whether the overlay was opened by holding a modifier, so releasing it picks the
+/// selection (like ⌘⇥). No clock: the caller feeds it events. Whether a mode kept the overlay
+/// open is `OverlayState.keepsOpen`, checked by the caller when the release fires.
 public struct HoldToSwitch: Equatable, Sendable {
   private var held: Set<Modifier> = []
   private var holding = false
-  private var armed = false
 
   public init() {}
 
-  /// The popup opened while `m` was held. An empty `m` means arming is impossible.
+  /// The overlay opened while `m` was held. An empty `m` means no hold.
   public mutating func opened(holding m: Set<Modifier>) {
-    held = m; holding = !m.isEmpty; armed = false
+    held = m; holding = !m.isEmpty
   }
 
-  /// A step while the modifier is still held arms the release-to-switch.
-  public mutating func chordPressed() { if holding { armed = true } }
+  /// True while the opening modifiers are still held.
+  public var isHolding: Bool { holding }
 
-  public mutating func otherKey() { armed = false }
-
-  /// True exactly once: when armed and `now` no longer contains all held modifiers.
-  /// After the first release the hold is over, armed or not.
+  /// True exactly once: when `now` no longer contains all held modifiers. The hold then ends.
   public mutating func modifiersChanged(to now: Set<Modifier>) -> Bool {
     guard holding, !held.isSubset(of: now) else { return false }
-    let fire = armed
-    holding = false; armed = false
-    return fire
+    holding = false
+    return true
   }
 
-  public mutating func reset() { held = []; holding = false; armed = false }
+  public mutating func reset() { held = []; holding = false }
 }

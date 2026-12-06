@@ -40,6 +40,9 @@ public struct OverlayState: Equatable, Sendable {
     /// the list's axes swapped — h/l step through windows, j/k jump groups; H/L reorder, J/K move
     /// to another group.
     public var layout: OverlayLayout = .columns
+    /// Set once any mode (filter, tag, rename, help) was entered: releasing a held overlay chord
+    /// then no longer picks the selection; the overlay stays until ⏎ or Esc.
+    public private(set) var keepsOpen = false
 
     public init(columns: [Column], groupNames: [String], selecting key: WindowKey?, jumpLabels: Bool = false) {
         self.columns = columns
@@ -79,6 +82,12 @@ public struct OverlayState: Equatable, Sendable {
     }
 
     public mutating func handle(_ key: OverlayKey) -> OverlayEffect? {
+        let effect = dispatch(key)
+        if mode != .normal { keepsOpen = true }
+        return effect
+    }
+
+    private mutating func dispatch(_ key: OverlayKey) -> OverlayEffect? {
         switch mode {
         case .normal: return handleNormal(key)
         case .filter(let q): return handleFilter(key, query: q)

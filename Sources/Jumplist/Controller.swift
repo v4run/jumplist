@@ -16,8 +16,8 @@ struct TapState: Sendable {
   /// While set (e.g. the Settings window is recording a chord), the tap matches nothing and
   /// passes every event through.
   var paused = false
-  /// Hold-and-release: armed by stepping with the overlay chord while its modifiers stay held;
-  /// releasing them then switches. Fed from keyDown and flagsChanged events.
+  /// Hold-and-release: set when the overlay chord opens the overlay with ⌘/⌥/⌃ held; releasing
+  /// them picks the selection. Fed from keyDown and flagsChanged events.
   var hold = HoldToSwitch()
   /// `[ui] hold_to_switch`.
   var holdToSwitch = true
@@ -73,6 +73,8 @@ final class Controller {
   private let hud = HudPanel()
   private var overlay: OverlayState?
   private var mouseMonitor: Any?
+  /// A held overlay's delayed panel show (see `holdShowDelay`).
+  private var pendingShow: DispatchWorkItem?
   private var tapRetryTimer: Timer?
   private var tapRetries = 0
   /// False while the event tap could not be created; global hotkeys do nothing then.
@@ -303,18 +305,15 @@ final class Controller {
           }
           // The overlay chord steps forward, the chord plus ⇧ steps back (repeats keep stepping).
           if action == .overlay {
-            s.hold.chordPressed()
             return (.step(back: false), released)
           }
           if chord.modifiers.contains(.shift) {
             var plain = chord
             plain.modifiers.remove(.shift)
             if s.chords[plain] == .overlay {
-              s.hold.chordPressed()
               return (.step(back: true), released)
             }
           }
-          s.hold.otherKey()
           return (.overlayKey, released)
         }
         guard let action else {
@@ -495,26 +494,49 @@ final class Controller {
     }
     hud.hide()
     let cols = columns()
-    var state = OverlayState(
-      columns: cols, groupNames: store.groupNames, selecting: focusAnchor(cols), jumpLabels: ui.jumpLabels)
-    state.layout = ui.layout
-    overlay = state
-    tapState.withLock { s in
+    let holding = tapState.withLock { s in
       // The tap claimed the keyboard (and set up the hold) for a chord press; any other way of
       // opening (e.g. a menu) cannot be held, so it can never switch on release.
       if !s.overlayVisible { s.hold.opened(holding: []) }
       s.overlayVisible = true
+      return s.hold.isHolding
     }
-    panel.show(
-      state, groupNames: store.groupNames, focusedKey: tracker.focusedKey,
-      focusedFrame: screenFrame(of: tracker.focusedKey))
+    // Held like ⌘⇥: start on the previous window, so a quick tap flips back.
+    let initial = holding ? toggleTarget(history: history, columns: cols) ?? focusAnchor(cols) : focusAnchor(cols)
+    var state = OverlayState(
+      columns: cols, groupNames: store.groupNames, selecting: initial, jumpLabels: ui.jumpLabels)
+    state.layout = ui.layout
+    overlay = state
     installMouseMonitor()
+    if holding {
+      // A quick tap (released within the delay) switches without the panel ever flashing.
+      let work = DispatchWorkItem { [weak self] in self?.showPanelNow() }
+      pendingShow = work
+      DispatchQueue.main.asyncAfter(deadline: .now() + Self.holdShowDelay, execute: work)
+    } else {
+      showPanelNow()
+    }
     let elapsed = (ContinuousClock.now - start).components
     let ms = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
     log.debug("overlay shown \(ms, format: .fixed(precision: 1)) ms after tap")
   }
 
+  /// How long a held overlay chord waits before showing the panel (⌘⇥ shows nothing on a tap).
+  static let holdShowDelay: TimeInterval = 0.1
+
+  /// Shows the panel for the current overlay state, once (cancels a pending delayed show).
+  private func showPanelNow() {
+    pendingShow?.cancel()
+    pendingShow = nil
+    guard let state = overlay, !panel.isVisible else { return }
+    panel.show(
+      state, groupNames: store.groupNames, focusedKey: tracker.focusedKey,
+      focusedFrame: screenFrame(of: tracker.focusedKey))
+  }
+
   private func hideOverlay() {
+    pendingShow?.cancel()
+    pendingShow = nil
     tapState.withLock { s in
       s.overlayVisible = false
       s.hold.reset()
@@ -548,11 +570,12 @@ final class Controller {
     handleOverlayKey(back ? .backtab : .tab)
   }
 
-  /// The overlay chord's modifiers were released after stepping with it: switch to the
-  /// selection exactly as ⏎ does. Only in normal mode: a release must never commit a tag,
-  /// filter, rename or help mode.
+  /// The overlay chord's modifiers were released: switch to the selection exactly as ⏎ does.
+  /// Not once a mode was entered (`keepsOpen`): a release must never commit a tag, filter,
+  /// rename or help, and the overlay then stays until ⏎ or Esc. It shows now if it was waiting.
   private func holdReleased() {
-    guard case .normal = overlay?.mode else { return }
+    guard let state = overlay else { return }
+    guard case .normal = state.mode, !state.keepsOpen else { return showPanelNow() }
     handleOverlayKey(.enter)
   }
 
@@ -566,6 +589,7 @@ final class Controller {
     guard var state = overlay else { return }
     let effect = state.handle(key)
     overlay = state
+    if state.keepsOpen { showPanelNow() }  // a mode needs the panel, even within the delay
     guard let effect else {
       panel.update(state, groupNames: store.groupNames)
       return

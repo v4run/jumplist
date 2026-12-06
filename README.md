@@ -69,13 +69,17 @@ bottom line. Switching layout applies at once, even to an open overlay.
   differ in one way: `j`/`k` (↓/↑, ⌃N/⌃P, with counts) move through every item and **cross
   section boundaries** (no wrap at the ends), and `h`/`l` (←/→) go to the **first item** of the
   previous/next section.
-- **`strip`**: groups as horizontal clusters of 44 pt app icons with their labels under them,
-  a small `1 API` header over each and thin dividers between. The selected icon sits on an
-  accent tile, a dot under an icon marks the focused window, and a small badge shows a glyph.
-  Only the selected window's `app — title` is shown, centred under the strip. Wider than 90% of
-  the screen, it shows the icons around the selection with `◂ n more` / `n more ▸`. Keys are as
-  in columns (`j`/`k` within the cluster, `h`/`l` between clusters). Filter, tag and rename
-  prompts appear in the bottom line.
+- **`strip`**: like ⌘⇥ — groups as horizontal clusters of 96 pt app icons (one per window) with
+  their labels under them, a small `1 API` header over each and thin dividers between. The
+  selected icon sits on a grey tile, a dot under an icon marks the focused window, and a small
+  badge shows a glyph. Only the selected window's `app — title` is shown, centred under the strip.
+  Wider than 90% of the screen, it shows the icons around the selection with `◂ n more` /
+  `n more ▸` (icons never shrink). Keys follow the strip's axes: `h`/`l` (←/→, ⌃N/⌃P, with
+  counts) step through windows and **cross into the neighbouring cluster** (no wrap at the
+  ends); `j`/`k` (↓/↑) go to the **first window** of the next/previous cluster (nothing at the
+  last/first); `H`/`L` move the window left/right in its group and `J`/`K` move it to the
+  next/previous group. Help (`?`) and the key hint show these. Filter, tag and rename prompts
+  appear in the bottom line.
 
 When nothing is grouped, a hint says to press `t` to tag the window (`key_hints = false` hides it).
 Press `?` for a help sheet that lists every key (any of `?`, Esc or `q` closes it).
@@ -144,7 +148,7 @@ key_hints      = true        # show hint lines in the overlay
 overlay_screen = "focused"   # "focused" or "mouse"
 windowless     = "activate"  # "activate" (like ⌘⇥) or "reopen" (like a Dock click)
 jump_labels    = true        # letter chips on overlay rows; typing one switches
-hold_to_switch = true        # step with the overlay chord held, release to switch
+hold_to_switch = true        # hold the overlay chord, release to switch (like ⌘⇥)
 layout         = "columns"   # "columns", "list" or "strip"
 ```
 
@@ -173,8 +177,9 @@ layout         = "columns"   # "columns", "list" or "strip"
   profiles run as separate processes) Jumplist can't target one, so it just brings it forward.
   `jump_labels` shows the [jump labels](#the-overlay) and makes typing one switch; `false` hides
   them and letters keep their other meanings. `hold_to_switch` turns on
-  [hold-and-release](#overlay-keys): step with the overlay chord while its modifiers stay held,
-  then release them to switch; `false` keeps the overlay open on release. `layout` picks the
+  [hold-and-release](#overlay-keys): open the overlay with its chord held (starting on the
+  previous window), then release the modifiers to switch; `false` opens it on the focused window
+  and keeps it open on release. `layout` picks the
   overlay's [layout](#the-overlay): `"columns"`, `"list"` or `"strip"`.
   A bad value (not `true`/`false`, or an unknown
   `overlay_screen`) or an unknown key is ignored, keeps the default, and adds a warning such as
@@ -297,23 +302,26 @@ is open. When there is nowhere to go, it shows a one-line message instead:
 
 ## Overlay keys
 
-The overlay opens with the focused item selected. While it is open, it captures every key.
+The overlay opens with the focused item selected (with hold and release, the previous window;
+see below). While it is open, it captures every key.
 Clicking anywhere outside it, or activating another app, closes it. Esc (or `q`) closes it.
 
 **Stepping with the open chord.** While the overlay is open, ⌥⇥ (or ⇥) steps to the next item
 and ⇧⇥ (or ⌥⇧⇥) steps to the previous one. Steps run in flat order across columns and wrap
 around. Holding ⌥⇥ to open the overlay does not make it start stepping: the auto-repeats of that
-first press are ignored. Then you can keep tapping ⇥ with ⌥ held, or let go of ⌥ and carry on
-with the keys below, and press Enter to switch.
+first press are ignored.
 
-**Hold and release.** Tap ⌥⇥ and let go: the overlay stays open, as above. Hold ⌥ instead, press
-⇥ (or ⇧⇥) one or more times to step, and release ⌥: Jumplist switches to the selected item,
-exactly as Enter would (so `windowless` applies). Any other key while ⌥ is held (`j`, a label,
-Esc…) cancels the release-to-switch for that hold and does what it normally does; releasing ⌥
-afterwards leaves the overlay open. Release only switches in normal mode: in filter, tag, rename
-or help mode it does nothing. This uses the ⌘/⌥/⌃ modifiers of your overlay chord (extra
-modifiers such as ⇧ can come and go); a chord without one of them, or `hold_to_switch = false`,
-never switches on release.
+**Hold and release** (like ⌘⇥). The overlay opens with the **previous window** selected (the one
+⌥\` goes to; the focused one if there is none), and releasing ⌥ switches to the selected item,
+exactly as Enter would (so `windowless` applies). So a quick ⌥⇥ tap flips back to the last
+window; on a tap released within about 0.1 s the panel never appears. While ⌥ is held, any key
+works as usual (⇥, `h`/`l`, counts, `x`, reorders…) and the release still switches; a jump label
+or Enter switches at once and Esc closes without switching. Entering a mode — `/` filter, `t`
+tag, `R` rename, `?` help — keeps the overlay open: releasing ⌥ then does nothing, and the
+overlay stays until Enter or Esc, even after leaving the mode. This uses the ⌘/⌥/⌃ modifiers of
+your overlay chord (extra modifiers such as ⇧ can come and go). A chord without one of them,
+opening from the menu, or `hold_to_switch = false` opens on the focused window and never
+switches on release: tap ⌥⇥, carry on with the keys below, and press Enter.
 
 **Normal mode**
 
