@@ -25,11 +25,18 @@ func roundRect(_ c: CGContext, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CG
   c.fillPath()
 }
 
-func render(_ p: Palette, to url: URL) {
+func render(_ p: Palette, classic: Bool = false, to url: URL) {
   let size = 1024
   let cs = CGColorSpace(name: CGColorSpace.sRGB)!
   let c = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: cs,
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+  if classic {
+    // Classic (pre-macOS 26) icon grid: 824x824 rounded tile centred in the 1024 canvas, transparent margin.
+    c.addPath(CGPath(roundedRect: CGRect(x: 100, y: 100, width: 824, height: 824), cornerWidth: 185, cornerHeight: 185, transform: nil))
+    c.clip()
+    c.translateBy(x: 100, y: 100)
+    c.scaleBy(x: 824.0 / 1024, y: 824.0 / 1024)
+  }
   // SVG-style space: origin top-left, y down, 128 units.
   c.translateBy(x: 0, y: CGFloat(size))
   c.scaleBy(x: CGFloat(size) / 128, y: -CGFloat(size) / 128)
@@ -83,3 +90,4 @@ let out = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 render(light, to: out.appendingPathComponent("light-1024.png"))
 render(dark, to: out.appendingPathComponent("dark-1024.png"))
+render(light, classic: true, to: out.appendingPathComponent("light-classic-1024.png"))
