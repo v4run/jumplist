@@ -119,3 +119,14 @@ public func toggleTarget(history: History, columns: [Column]) -> WindowKey? {
     return history.recent.first { $0 != history.current && listed.contains($0) }
 }
 
+
+/// The listed window frontmost in `stacking` (window IDs, front to back, as the WindowServer
+/// orders on-screen windows) not in `excluding` (the current window): the fallback for `toggleTarget` when the
+/// history has nothing (just launched), so a quick ⌘⇥ still goes somewhere.
+public func windowBehind(excluding: Set<WindowKey>, stacking: [UInt32], columns: [Column]) -> WindowKey? {
+    var byID: [UInt32: WindowKey] = [:]
+    for column in columns {
+        for item in column.items { if let id = item.key.windowID { byID[id] = item.key } }
+    }
+    return stacking.lazy.compactMap { byID[$0] }.first { !excluding.contains($0) }
+}

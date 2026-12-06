@@ -140,3 +140,13 @@ private let anchorCols = [col("a", [k(1, 10), k(2, 20)]), col("other", [k(1, 11)
   h.replaceCurrent(k(1), group: "a")
   #expect(h.current == k(1)); #expect(!h.recent.contains(k(1)))
 }
+
+// No usable history (just launched, or everything older closed): the window just behind the
+// current one in the on-screen stacking order, like the system ⌘⇥ — never the current window.
+@Test func stackingFallbackPicksTheWindowBehindTheCurrentOne() {
+  let cols = [col("a", [k(1, 10), k(2, 20)]), col("other", [k(3, 30), k(4, nil)], other: true)]
+  #expect(windowBehind(excluding: [k(1, 10)], stacking: [10, 99, 30, 20], columns: cols) == k(3, 30))
+  #expect(windowBehind(excluding: [], stacking: [10, 30], columns: cols) == k(1, 10))
+  #expect(windowBehind(excluding: [k(1, 10), k(3, 30)], stacking: [10, 30, 20], columns: cols) == k(2, 20))
+  #expect(windowBehind(excluding: [k(1, 10)], stacking: [10], columns: cols) == nil)
+}

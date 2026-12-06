@@ -251,6 +251,26 @@ final class Controller {
     history.recordActivation(anchor, group: store.group(of: anchor) ?? otherGroupName)
   }
 
+  /// ⌘⇥'s "previous window": the most recent other window in the history, else the window just
+  /// behind the current one on screen (no history yet, e.g. right after launch).
+  private func previousWindow(_ columns: [Column]) -> WindowKey? {
+    toggleTarget(history: history, columns: columns)
+      ?? windowBehind(
+        excluding: Set([history.current, focusAnchor(columns)].compactMap { $0 }), stacking: Self.stackingOrder(),
+        columns: columns)
+  }
+
+  /// On-screen normal windows (layer 0), front to back.
+  private static func stackingOrder() -> [UInt32] {
+    guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+      as? [[String: Any]]
+    else { return [] }
+    return info.compactMap { w in
+      guard (w[kCGWindowLayer as String] as? Int) == 0 else { return nil }
+      return (w[kCGWindowNumber as String] as? NSNumber)?.uint32Value
+    }
+  }
+
   /// The listed item standing for the focused window (see `anchorKey`).
   private func focusAnchor(_ columns: [Column]) -> WindowKey? {
     anchorKey(focused: tracker.focusedKey, columns: columns)
@@ -449,7 +469,7 @@ final class Controller {
         frontmost: focusAnchor(cols), columns: cols, history: history,
         action == .nextGroup ? .next : .prev)
     case .last:
-      target = toggleTarget(history: history, columns: columns())
+      target = previousWindow(columns())
     }
     let cols = columns()
     let message = hudMessage(
@@ -540,7 +560,7 @@ final class Controller {
       return s.hold.openedHeld
     }
     // Held like ⌘⇥: start on the previous window, so a quick tap flips back.
-    let initial = holding ? toggleTarget(history: history, columns: cols) ?? focusAnchor(cols) : focusAnchor(cols)
+    let initial = holding ? previousWindow(cols) ?? focusAnchor(cols) : focusAnchor(cols)
     var state = OverlayState(
       columns: cols, groupNames: store.groupNames, selecting: initial, jumpLabels: ui.jumpLabels)
     state.layout = ui.layout
