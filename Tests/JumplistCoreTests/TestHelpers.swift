@@ -13,3 +13,9 @@ func col(_ name: String, _ keys: [WindowKey], other: Bool = false, number: Int? 
            items: keys.map { Item(key: $0, title: "App\($0.pid)", subtitle: nil, alias: nil) },
            number: number)
 }
+
+func book(_ keys: [WindowKey]) -> LabelBook {
+    var b = LabelBook()
+    b.sync(keys)
+    return b
+}

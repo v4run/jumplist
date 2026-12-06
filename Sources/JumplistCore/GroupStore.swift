@@ -57,15 +57,17 @@ public struct Item: Equatable, Sendable {
     public var subtitle: String?
     public var alias: String?
     public var flags: ItemFlags
+    public var label: String?
 
     public var pid: Int32 { key.pid }
 
-    public init(key: WindowKey, title: String, subtitle: String? = nil, alias: String? = nil, flags: ItemFlags = []) {
+    public init(key: WindowKey, title: String, subtitle: String? = nil, alias: String? = nil, flags: ItemFlags = [], label: String? = nil) {
         self.key = key
         self.title = title
         self.subtitle = subtitle
         self.alias = alias
         self.flags = flags
+        self.label = label
     }
 }
 

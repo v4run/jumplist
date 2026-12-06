@@ -32,10 +32,13 @@ public struct OverlayState: Equatable, Sendable {
     var groupNames: [String]
     var count: Int?
     var gPending = false
+    let jumpLabels: Bool
+    public private(set) var labelPrefix: Character?
 
-    public init(columns: [Column], groupNames: [String], selecting key: WindowKey?) {
+    public init(columns: [Column], groupNames: [String], selecting key: WindowKey?, jumpLabels: Bool = false) {
         self.columns = columns
         self.groupNames = groupNames
+        self.jumpLabels = jumpLabels
         if let key, let pos = Self.position(of: key, in: columns) {
             col = pos.col
             row = pos.row
@@ -116,10 +119,16 @@ public struct OverlayState: Equatable, Sendable {
         row = min(max(row + delta, 0), max(cols[col].items.count - 1, 0))
     }
 
+    private func labelledKey(_ label: String) -> WindowKey? {
+        visibleColumns.lazy.flatMap(\.items).first { $0.label == label }?.key
+    }
+
     private mutating func handleNormal(_ key: OverlayKey) -> OverlayEffect? {
         let n = count ?? 1
         let wasG = gPending
         let hadCount = count != nil
+        let prefix = labelPrefix
+        labelPrefix = nil
         gPending = false
 
         func reset(_ s: inout OverlayState) { s.count = nil }
@@ -130,7 +139,7 @@ public struct OverlayState: Equatable, Sendable {
             return selectedKey.map { .switchTo($0, reopen: key == .shiftEnter) }
         case .escape:
             reset(&self)
-            return (hadCount || wasG) ? nil : .close
+            return (hadCount || wasG || prefix != nil) ? nil : .close
         case .down, .ctrlN:
             reset(&self); moveRow(by: n); return nil
         case .up, .ctrlP:
@@ -158,6 +167,18 @@ public struct OverlayState: Equatable, Sendable {
                     moveColumn(to: c, row: 0)
                 }
                 return nil
+            }
+            if jumpLabels {
+                if let prefix {
+                    if let k = labelledKey("\(prefix)\(ch)") { reset(&self); return .switchTo(k) }
+                } else if labelSingles.contains(ch) {
+                    reset(&self)
+                    return labelledKey(String(ch)).map { .switchTo($0) }
+                } else if labelPrefixes.contains(ch) {
+                    reset(&self)
+                    labelPrefix = ch
+                    return nil
+                }
             }
             if let d = ch.wholeNumberValue, ch.isASCII {
                 if d == 0 && !hadCount {
