@@ -77,14 +77,52 @@ private let cols = [col("a", [k(1), k(2), k(3)], number: 1), col("b", [k(4)], nu
 
 @Test func listNavigationCrossesSections() {
   var s = OverlayState(columns: [col("a", [k(1), k(2)]), col("b", [k(3)])], groupNames: ["a","b"], selecting: k(2))
-  s.listNavigation = true
+  s.layout = .list
   _ = s.handle(.char("j")); #expect(s.selectedKey == k(3))
   _ = s.handle(.char("j")); #expect(s.selectedKey == k(3))   // no wrap
   _ = s.handle(.char("k")); #expect(s.selectedKey == k(2))
 }
 @Test func listNavigationHLGoToSectionStart() {
   var s = OverlayState(columns: [col("a", [k(1), k(2)]), col("b", [k(3), k(4)])], groupNames: ["a","b"], selecting: k(2))
-  s.listNavigation = true
+  s.layout = .list
   _ = s.handle(.char("l")); #expect(s.selectedKey == k(3))
   _ = s.handle(.char("j")); _ = s.handle(.char("h")); #expect(s.selectedKey == k(1))
+}
+
+// Strip: groups sit side by side, so h/l step through windows (crossing groups) and j/k jump groups.
+@Test func stripHLStepThroughWindowsAcrossGroups() {
+  var s = OverlayState(columns: [col("a", [k(1), k(2)]), col("b", [k(3), k(4)])], groupNames: ["a","b"], selecting: k(1))
+  s.layout = .strip
+  _ = s.handle(.char("l")); #expect(s.selectedKey == k(2))
+  _ = s.handle(.char("l")); #expect(s.selectedKey == k(3))   // crosses into "b"
+  _ = s.handle(.right); #expect(s.selectedKey == k(4))
+  _ = s.handle(.char("l")); #expect(s.selectedKey == k(4))   // no wrap
+  _ = s.handle(.char("3")); _ = s.handle(.char("h")); #expect(s.selectedKey == k(1))
+  _ = s.handle(.left); #expect(s.selectedKey == k(1))
+}
+@Test func stripJKJumpGroups() {
+  var s = OverlayState(columns: [col("a", [k(1), k(2)]), col("b", [k(3), k(4)])], groupNames: ["a","b"], selecting: k(2))
+  s.layout = .strip
+  _ = s.handle(.char("j")); #expect(s.selectedKey == k(3))
+  _ = s.handle(.char("l")); _ = s.handle(.down); #expect(s.selectedKey == k(4))  // last group: stays
+  _ = s.handle(.char("k")); #expect(s.selectedKey == k(1))
+  _ = s.handle(.up); #expect(s.selectedKey == k(1))
+}
+@Test func stripReorderKeysFollowTheAxis() {
+  var s = OverlayState(columns: [col("a", [k(1), k(2)])], groupNames: ["a"], selecting: k(2))
+  s.layout = .strip
+  #expect(s.handle(.char("H")) == .reorder(k(2), delta: -1))
+  #expect(s.handle(.char("L")) == .reorder(k(2), delta: 1))
+  #expect(s.handle(.char("J")) == .moveGroup(k(2), delta: 1))
+  #expect(s.handle(.char("K")) == .moveGroup(k(2), delta: -1))
+  s.layout = .columns
+  #expect(s.handle(.char("H")) == .moveGroup(k(2), delta: -1))
+  #expect(s.handle(.char("J")) == .reorder(k(2), delta: 1))
+}
+@Test func stripCtrlNPStepItems() {
+  var s = OverlayState(columns: [col("a", [k(1)]), col("b", [k(2), k(3)])], groupNames: ["a","b"], selecting: k(1))
+  s.layout = .strip
+  _ = s.handle(.ctrlN); #expect(s.selectedKey == k(2))
+  _ = s.handle(.ctrlN); #expect(s.selectedKey == k(3))
+  _ = s.handle(.ctrlP); #expect(s.selectedKey == k(2))
 }

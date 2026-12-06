@@ -34,9 +34,12 @@ public struct OverlayState: Equatable, Sendable {
     var gPending = false
     public let jumpLabels: Bool
     public private(set) var labelPrefix: Character?
-    /// List layout: j/k (↓/↑, ⌃N/⌃P) step through items across sections without wrapping;
-    /// h/l (←/→) go to the first item of the previous/next section.
-    public var listNavigation = false
+    /// How motion keys map onto the layout. Columns: j/k (↓/↑, ⌃N/⌃P) move within a column, h/l
+    /// (←/→) between columns keeping the row. List: j/k step through items across sections without
+    /// wrapping; h/l go to the first item of the previous/next section. Strip (groups side by side):
+    /// the list's axes swapped — h/l step through windows, j/k jump groups; H/L reorder, J/K move
+    /// to another group.
+    public var layout: OverlayLayout = .columns
 
     public init(columns: [Column], groupNames: [String], selecting key: WindowKey?, jumpLabels: Bool = false) {
         self.columns = columns
@@ -122,14 +125,27 @@ public struct OverlayState: Equatable, Sendable {
         row = min(max(row + delta, 0), max(cols[col].items.count - 1, 0))
     }
 
-    /// Vertical motion: within the column, or across sections in list navigation.
+    /// Vertical motion (j/k): within the column; across sections in the list; between groups in
+    /// the strip.
     private mutating func step(by delta: Int) {
-        if listNavigation { moveFlat(by: delta) } else { moveRow(by: delta) }
+        switch layout {
+        case .columns: moveRow(by: delta)
+        case .list: moveFlat(by: delta)
+        case .strip:
+            // At the first/last group, stay put rather than jumping to its first window.
+            let target = min(max(col + delta, 0), max(visibleColumns.count - 1, 0))
+            if target != col { moveColumn(to: target, row: 0) }
+        }
     }
 
-    /// Horizontal motion: keeps the row, or lands on the section's first item in list navigation.
+    /// Horizontal motion (h/l): keeps the row in columns; the section's first item in the list;
+    /// the next window (crossing groups) in the strip.
     private mutating func stepColumn(by delta: Int) {
-        moveColumn(to: col + delta, row: listNavigation ? 0 : nil)
+        switch layout {
+        case .columns: moveColumn(to: col + delta)
+        case .list: moveColumn(to: col + delta, row: 0)
+        case .strip: moveFlat(by: delta)
+        }
     }
 
     private func labelledKey(_ label: String) -> WindowKey? {
@@ -153,10 +169,16 @@ public struct OverlayState: Equatable, Sendable {
         case .escape:
             reset(&self)
             return (hadCount || wasG || prefix != nil) ? nil : .close
-        case .down, .ctrlN:
+        case .down:
             reset(&self); step(by: n); return nil
-        case .up, .ctrlP:
+        case .up:
             reset(&self); step(by: -n); return nil
+        case .ctrlN, .ctrlP:
+            // Always "next / previous item": in the strip that is the horizontal axis.
+            reset(&self)
+            let d = key == .ctrlN ? n : -n
+            if layout == .strip { stepColumn(by: d) } else { step(by: d) }
+            return nil
         case .right:
             reset(&self); stepColumn(by: n); return nil
         case .left:
@@ -214,10 +236,12 @@ public struct OverlayState: Equatable, Sendable {
             case "?": mode = .help
             case "$": moveColumn(to: visibleColumns.count - 1, row: 0)
             case "x": return selectedKey.map { .untag($0) }
-            case "L": return selectedKey.map { .moveGroup($0, delta: 1) }
-            case "H": return selectedKey.map { .moveGroup($0, delta: -1) }
-            case "J": return selectedKey.map { .reorder($0, delta: 1) }
-            case "K": return selectedKey.map { .reorder($0, delta: -1) }
+            case "L", "H", "J", "K":
+                guard let key = selectedKey else { return nil }
+                let delta = ch == "L" || ch == "J" ? 1 : -1
+                // Across groups is horizontal in columns, vertical in the strip.
+                let acrossGroups = (ch == "L" || ch == "H") != (layout == .strip)
+                return acrossGroups ? .moveGroup(key, delta: delta) : .reorder(key, delta: delta)
             case "/": mode = .filter(query: "")
             case "t": beginTag()
             case "R": beginRename()

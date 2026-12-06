@@ -91,7 +91,7 @@ struct OverlayView: View {
     let columns = state.visibleColumns
     VStack(alignment: .leading, spacing: 10) {
       if case .help = state.mode {
-        HelpSheet(jumpLabels: state.jumpLabels)
+        HelpSheet(jumpLabels: state.jumpLabels, layout: state.layout)
       } else {
         if model.showHints, showFirstRunHint(columns, state.mode) {
           HStack(spacing: 6) {
@@ -341,7 +341,7 @@ private struct ModeLine: View {
           hintText(
             (state.selectedKey.map { $0.windowID == nil } ?? false ? "⇧⏎ open window · " : "")
               + (state.jumpLabels ? "a–p jump · " : "")
-              + "⏎ switch · esc close · / filter · t tag · x untag · H L move · ? help")
+              + "⏎ switch · esc close · / filter · t tag · x untag · " + (state.layout == .strip ? "J K" : "H L") + " move · ? help")
         }
       }
     case .filter(let query):
@@ -464,10 +464,16 @@ private func promptField(_ name: String, _ value: String, active: Bool, selected
 private struct HelpSheet: View {
   typealias Entry = (keys: String, text: String)
   let jumpLabels: Bool
+  let layout: OverlayLayout
 
-  static let navigate: [Entry] = [
-    ("h l  ← →", "previous / next group"),
-    ("j k  ↓ ↑", "next / previous item"),
+  /// The strip lays groups side by side, so its axes are swapped.
+  var navigate: [Entry] {
+    let axes: [Entry] = layout == .strip
+      ? [("h l  ← →", "previous / next item, across groups"), ("j k  ↓ ↑", "next / previous group")]
+      : [("h l  ← →", "previous / next group"), ("j k  ↓ ↑", "next / previous item")]
+    return axes + Self.navigateRest
+  }
+  static let navigateRest: [Entry] = [
     ("⌃N ⌃P  ⌃J ⌃K", "next / previous item"),
     ("3j  2l", "a count repeats a move"),
     ("gg  G  {n}G", "first / last / nth item"),
@@ -483,11 +489,13 @@ private struct HelpSheet: View {
     ("/", "filter"),
     ("?", "this help"),
   ]
-  static let groups: [Entry] = [
-    ("t", "tag into a group (with alias)"),
-    ("x", "untag (back to other)"),
-    ("H  L", "move window to previous / next group"),
-    ("J  K", "move window down / up in its group"),
+  var groups: [Entry] {
+    let moves: [Entry] = layout == .strip
+      ? [("J  K", "move window to next / previous group"), ("H  L", "move window left / right in its group")]
+      : [("H  L", "move window to previous / next group"), ("J  K", "move window down / up in its group")]
+    return [("t", "tag into a group (with alias)"), ("x", "untag (back to other)")] + moves + Self.groupsRest
+  }
+  static let groupsRest: [Entry] = [
     ("R", "rename the group"),
     ("<  >", "move the group left / right"),
     ("D", "delete the group"),
@@ -509,11 +517,11 @@ private struct HelpSheet: View {
   var body: some View {
     HStack(alignment: .top, spacing: 28) {
       VStack(alignment: .leading, spacing: 14) {
-        section("Navigate", Self.navigate)
+        section("Navigate", navigate)
         section("Act", jumpLabels ? Self.act : Self.act.filter { !$0.keys.hasPrefix("a s d f") })
       }
       VStack(alignment: .leading, spacing: 14) {
-        section("Groups", Self.groups)
+        section("Groups", groups)
         section("Text fields", Self.text)
       }
     }

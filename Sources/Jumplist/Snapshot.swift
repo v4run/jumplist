@@ -147,7 +147,7 @@ enum Snapshot {
     for layout in [OverlayLayout.list, .strip] {
       panel.layout = layout
       var listNormal = normal
-      listNormal.listNavigation = layout == .list
+      listNormal.layout = layout
       shot(listNormal, groups, layout.rawValue)
       panel.appearance = NSAppearance(named: .aqua)
       shot(top, groups, layout.rawValue + "-light")
