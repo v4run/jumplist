@@ -28,19 +28,28 @@ public enum OverlayScreen: String, Sendable { case focused, mouse }
 /// like ⌘⇥; `reopen` also asks it to show a window, like clicking its Dock icon.
 public enum WindowlessAction: String, Sendable { case activate, reopen }
 
+public enum OverlayLayout: String, Sendable, CaseIterable { case columns, list, strip }
+
 public struct UISettings: Equatable, Sendable {
   public var switchPopup: Bool
   public var keyHints: Bool
   public var overlayScreen: OverlayScreen
   public var windowless: WindowlessAction
+  public var layout: OverlayLayout
+  public var jumpLabels: Bool
+  public var holdToSwitch: Bool
 
   public init(
-    switchPopup: Bool, keyHints: Bool, overlayScreen: OverlayScreen, windowless: WindowlessAction = .activate
+    switchPopup: Bool, keyHints: Bool, overlayScreen: OverlayScreen, windowless: WindowlessAction = .activate,
+    layout: OverlayLayout = .columns, jumpLabels: Bool = true, holdToSwitch: Bool = true
   ) {
     self.switchPopup = switchPopup
     self.keyHints = keyHints
     self.overlayScreen = overlayScreen
     self.windowless = windowless
+    self.layout = layout
+    self.jumpLabels = jumpLabels
+    self.holdToSwitch = holdToSwitch
   }
 
   public static let defaults = UISettings(switchPopup: true, keyHints: true, overlayScreen: .focused)
@@ -50,6 +59,8 @@ public struct Config: Equatable, Sendable {
   public var keys: [HotkeyAction: KeyChord]
   public var groups: [String]
   public var ui: UISettings = .defaults
+  /// `[keys] group_jump`: modifiers that, with a digit 1-9, jump to that group. nil means off.
+  public var groupJump: Set<Modifier>?
 
   public static let defaults = Config(
     keys: [
@@ -263,6 +274,22 @@ public func parseConfig(_ text: String) -> (config: Config, warnings: [String]) 
       }
       config.groups = groups
     case "keys":
+      if key == "group_jump" {
+        guard let spec = parseQuoted(value) else {
+          warnings.append("line \(lineNo): \(key) must be a quoted string")
+          continue
+        }
+        if spec.isEmpty {
+          config.groupJump = nil
+        } else {
+          do {
+            config.groupJump = try parseModifiers(spec)
+          } catch {
+            warnings.append("line \(lineNo): invalid modifiers '\(spec)' for group_jump")
+          }
+        }
+        continue
+      }
       guard let action = HotkeyAction(rawValue: key) else {
         warnings.append("line \(lineNo): unknown key binding '\(key)'")
         continue
@@ -278,12 +305,24 @@ public func parseConfig(_ text: String) -> (config: Config, warnings: [String]) 
       }
     case "ui":
       switch key {
-      case "switch_popup", "key_hints":
+      case "switch_popup", "key_hints", "jump_labels", "hold_to_switch":
         guard value == "true" || value == "false" else {
           warnings.append("line \(lineNo): \(key) must be true or false")
           continue
         }
-        if key == "switch_popup" { config.ui.switchPopup = value == "true" } else { config.ui.keyHints = value == "true" }
+        let flag = value == "true"
+        switch key {
+        case "switch_popup": config.ui.switchPopup = flag
+        case "key_hints": config.ui.keyHints = flag
+        case "jump_labels": config.ui.jumpLabels = flag
+        default: config.ui.holdToSwitch = flag
+        }
+      case "layout":
+        guard let spec = parseQuoted(value), let layout = OverlayLayout(rawValue: spec) else {
+          warnings.append("line \(lineNo): layout must be \"columns\", \"list\" or \"strip\"")
+          continue
+        }
+        config.ui.layout = layout
       case "overlay_screen":
         guard let spec = parseQuoted(value), let screen = OverlayScreen(rawValue: spec) else {
           warnings.append("line \(lineNo): overlay_screen must be \"focused\" or \"mouse\"")
@@ -421,6 +460,17 @@ public func chordProblem(_ chord: KeyChord, for action: HotkeyAction, in keys: [
   if chord.modifiers == [.cmd] || chord.modifiers == [.cmd, .shift], reservedCmdKeyCodes.contains(chord.keyCode) {
     return "Reserved by macOS (\(displayString(chord)))"
   }
+  return nil
+}
+
+/// Why `m` plus a digit 1-9 cannot be the group-jump shortcut, or nil when it is fine.
+public func groupJumpProblem(_ m: Set<Modifier>, keys: [HotkeyAction: KeyChord]) -> String? {
+  if m.isDisjoint(with: [.cmd, .alt, .ctrl]) { return "Add ⌘, ⌥ or ⌃" }
+  let digits = Set(digitKeyCodes1to9.map { KeyChord(keyCode: $0, modifiers: m) })
+  if let other = HotkeyAction.allCases.first(where: { keys[$0].map(digits.contains) ?? false }) {
+    return "Already used by \(other.title)"
+  }
+  if m == [.ctrl] { return "Clashes with macOS desktop shortcuts (⌃1–9)" }
   return nil
 }
 

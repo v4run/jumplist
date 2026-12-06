@@ -115,3 +115,24 @@ public func displayString(_ chord: KeyChord) -> String {
   }
   return out
 }
+
+/// Parses a modifiers-only spec such as `ctrl-alt`. An empty spec throws `.empty`; any
+/// component that is not a modifier name (including a key) throws `.unknownModifier`.
+public func parseModifiers(_ s: String) throws -> Set<Modifier> {
+  if s.isEmpty { throw KeyChordError.empty }
+  var out: Set<Modifier> = []
+  for name in s.split(separator: "-", omittingEmptySubsequences: false) {
+    guard let m = modifierNames[name.lowercased()] else { throw KeyChordError.unknownModifier(String(name)) }
+    out.insert(m)
+  }
+  return out
+}
+
+/// Inverse of `parseModifiers`, in the order `cmd-alt-ctrl-shift`.
+public func formatModifiers(_ m: Set<Modifier>) -> String {
+  let order: [Modifier] = [.cmd, .alt, .ctrl, .shift]
+  return order.filter { m.contains($0) }.map(\.rawValue).joined(separator: "-")
+}
+
+/// US-ANSI key codes of the digits 1 through 9.
+let digitKeyCodes1to9: [UInt16] = (1...9).compactMap { keyCodes[String($0)] }

@@ -183,3 +183,37 @@ import Testing
   let r = parseConfig("[ui]\nwindowless = \"open\"\n")
   #expect(r.config.ui.windowless == .activate); #expect(r.warnings.count == 1)
 }
+
+@Test func uiNewKeysDefault() {
+  let u = parseConfig("").config.ui
+  #expect(u.layout == .columns); #expect(u.jumpLabels); #expect(u.holdToSwitch)
+  #expect(parseConfig("").config.groupJump == nil)
+}
+@Test func uiNewKeysParse() {
+  let r = parseConfig("[keys]\ngroup_jump = \"ctrl-alt\"\n[ui]\nlayout = \"strip\"\njump_labels = false\nhold_to_switch = false\n")
+  #expect(r.warnings.isEmpty)
+  #expect(r.config.ui.layout == .strip); #expect(!r.config.ui.jumpLabels); #expect(!r.config.ui.holdToSwitch)
+  #expect(r.config.groupJump == [.ctrl, .alt])
+}
+@Test func uiNewKeysBadValuesWarn() {
+  let r = parseConfig("[keys]\ngroup_jump = \"ctrl-1\"\n[ui]\nlayout = \"grid\"\njump_labels = 1\n")
+  #expect(r.warnings.count == 3); #expect(r.config.ui.layout == .columns); #expect(r.config.groupJump == nil)
+}
+@Test func emptyGroupJumpIsOffWithoutWarning() {
+  let r = parseConfig("[keys]\ngroup_jump = \"\"\n"); #expect(r.warnings.isEmpty); #expect(r.config.groupJump == nil)
+}
+@Test func groupJumpProblems() {
+  let keys = Config.defaults.keys
+  #expect(groupJumpProblem([.shift], keys: keys) == "Add ⌘, ⌥ or ⌃")
+  #expect(groupJumpProblem([.ctrl], keys: keys) == "Clashes with macOS desktop shortcuts (⌃1–9)")
+  #expect(groupJumpProblem([.ctrl, .alt], keys: keys) == nil)
+}
+@Test func groupJumpAlreadyUsed() {
+  var keys = Config.defaults.keys
+  keys[.last] = KeyChord(keyCode: 20, modifiers: [.cmd])  // cmd-3
+  #expect(groupJumpProblem([.cmd], keys: keys) == "Already used by Previous window")
+}
+@Test func modifiersRoundTrip() throws {
+  #expect(formatModifiers(try parseModifiers("alt-ctrl")) == "alt-ctrl")
+  #expect(throws: KeyChordError.self) { try parseModifiers("ctrl-a") }
+}
