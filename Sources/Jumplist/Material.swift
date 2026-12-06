@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Shared look for the floating panels (the overlay now, the switch popup later): a frosted
+/// Shared look for the floating panels (the overlay and the switch popup): a frosted
 /// `.hudWindow` material clipped to a continuous rounded rectangle, a hairline border, an
 /// opaque fallback under Reduce Transparency, and a short fade-and-scale entrance.
 @MainActor

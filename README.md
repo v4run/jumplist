@@ -7,8 +7,9 @@ pick, filter and tag items. Windows on every Space are listed, including full-sc
 and switching to one moves you to its Space. An app with no windows shows as one windowless item.
 
 Each overlay row is one line: the app icon, the app name, then ` · ` and the window title (or
-the alias), truncated at the tail. A column with more rows than fit (the panel is at most 80% of
-the screen height) scrolls to keep the selection visible.
+the alias), truncated at the tail. A column with more rows than fit (the panel is at most 70% of
+the screen height) shows `n more` and follows the selection as you move with the keyboard; there
+is no trackpad or mouse-wheel scrolling of a column.
 
 ## The overlay
 
@@ -135,7 +136,7 @@ prev_in_group = "alt-["
 next_group    = "alt-}"
 prev_group    = "alt-{"
 last          = "alt-`"
-group_jump    = ""           # e.g. "ctrl-alt": that chord plus 1–9 jumps to group N; "" = off
+group_jump    = ""           # e.g. "ctrl-alt": that chord plus 1–9 (top row) jumps to group N; "" = off
 
 [ui]
 switch_popup   = true        # show the HUD after a hotkey switch
@@ -152,8 +153,9 @@ layout         = "columns"   # "columns", "list" or "strip"
 - A chord is modifiers (`cmd`, `alt`/`opt`, `ctrl`, `shift`) plus a key, joined with `-`. Keys
   use US-ANSI positions. Shifted symbols imply Shift, so `alt-}` is ⌥⇧].
 - **`group_jump`** (in `[keys]`, off by default) takes modifiers only, such as `"ctrl-alt"`.
-  With it set, those modifiers plus `1`–`9` switch straight to the group with that
-  [column number](#configuration) without opening the overlay, landing where ⌥} would (the
+  With it set, those modifiers plus `1`–`9` (top-row digits only, not the keypad) switch
+  straight to the group with that [column number](#configuration) without opening the overlay,
+  landing where ⌥} would (the
   window you used last in that group, else its first). The [switch HUD](#switch-hud) shows as for
   ⌥}; a group that doesn't exist or is hidden shows `No group N`. The modifiers need ⌘, ⌥ or ⌃,
   and must not make a digit chord that an action already uses; otherwise the keys stay off and
@@ -213,7 +215,7 @@ It has two tabs.
 - **Show switch popup** (`switch_popup`) and **Show key hints** (`key_hints`).
 - **Show jump labels** (`jump_labels`).
 - **Hold ⌥ to switch on release** (`hold_to_switch`). The label names the modifiers of your
-  overlay chord.
+  overlay chord. If the chord has no ⌘, ⌥ or ⌃, the toggle is disabled with a note saying so.
 - **Overlay layout** (`layout`): Columns, List or Strip.
 - **Overlay opens on** (`overlay_screen`): the screen of the focused window, or the screen with
   the mouse pointer.
@@ -268,7 +270,8 @@ You can change these in Settings → Keys, or in `[keys]`. Hotkeys ignore auto-r
 
 ## Switch HUD
 
-After a global hotkey switches window, a small popup appears for 0.7 s (then fades) in the
+After a global hotkey switches window, a small popup fades and scales in like the overlay
+(fade only with *Reduce Motion*), stays 0.7 s (then fades) in the
 lower part of the screen that holds the focused window (or the mouse's screen with
 `overlay_screen = "mouse"`). Set `switch_popup = false` to turn it off. It is a strip of the group
 you landed in, on the same frosted material as the overlay (light or dark with the system, opaque
@@ -307,7 +310,8 @@ with the keys below, and press Enter to switch.
 ⇥ (or ⇧⇥) one or more times to step, and release ⌥: Jumplist switches to the selected item,
 exactly as Enter would (so `windowless` applies). Any other key while ⌥ is held (`j`, a label,
 Esc…) cancels the release-to-switch for that hold and does what it normally does; releasing ⌥
-afterwards leaves the overlay open. This uses the ⌘/⌥/⌃ modifiers of your overlay chord (extra
+afterwards leaves the overlay open. Release only switches in normal mode: in filter, tag, rename
+or help mode it does nothing. This uses the ⌘/⌥/⌃ modifiers of your overlay chord (extra
 modifiers such as ⇧ can come and go); a chord without one of them, or `hold_to_switch = false`,
 never switches on release.
 
@@ -400,8 +404,9 @@ shows under the toggle.
   `out-strip.png` and their `-light` variants; see `Snapshot.swift`), then exits.
 - `JUMPLIST_SETTINGS_SNAPSHOT=/path/out.png` works in debug builds only. It renders the Settings
   window to `out.png` (General tab), `out-approval.png` (launch at login awaiting approval, with
-  an error, plus the "Couldn't save" line) and `out-keys.png` (Keys tab with a conflict error and a recording field), then
-  exits. It writes nothing to your config.
+  an error, plus the "Couldn't save" line), `out-keys.png` (Keys tab with a conflict error and a
+  recording field), `out-keys-group.png` (direct group keys set to ⌃, with its warning) and
+  `out-nohold.png` (a ⇧⇥ overlay chord: hold-to-switch disabled), then exits. It writes nothing to your config.
 - `JUMPLIST_DUMP_WINDOWS=/path/out.json` works in debug builds only. It writes the windows of
   every regular app (as Jumplist sees them) to a JSON file, then exits.
 - `JUMPLIST_FOCUS_TEST=<windowID>` (or `<pid>:0` for a windowless app item) works in debug

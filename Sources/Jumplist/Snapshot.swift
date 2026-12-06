@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Debug-only: `JUMPLIST_SNAPSHOT=/path/out.png` renders the overlay with fake windows into
 /// `out.png` (numbers skip a hidden empty group; one row per flag; focus mark), `out-filter.png`,
-/// `out-tag.png` (selected prefill), `out-rename.png`, `out-help.png`, `out-empty.png` (no named
+/// `out-tag.png` (selected prefill), `out-rename.png`, `out-help.png`, `out-help-nolabels.png` (no jump row), `out-empty.png` (no named
 /// groups: first-run hint) `out-wide.png` (8 groups: horizontal scroll), `out-nohints.png` (`key_hints = false`),
 /// `out-light.png` / `out-dark.png` (forced appearance), `out-reduced.png` (Reduce Transparency
 /// look), `out-prefix.png` (pending `z` label prefix), the switch popup as `out-hud.png` ("other",
@@ -71,6 +71,8 @@ enum Snapshot {
     _ = rename.handle(.char("R"))
     var help = normal
     _ = help.handle(.char("?"))
+    var helpNoLabels = OverlayState(columns: columns, groupNames: groups, selecting: key(1, 103), jumpLabels: false)
+    _ = helpNoLabels.handle(.char("?"))
     let emptyColumns = GroupStore(groupNames: []).columns(for: Array(instances.prefix(8)))
     let empty = OverlayState(columns: emptyColumns, groupNames: [], selecting: focused)
     var wideStore = GroupStore(groupNames: (1...8).map { "group\($0)" })
@@ -82,8 +84,8 @@ enum Snapshot {
       columns: labeled(wideColumns, with: book), groupNames: wideStore.groupNames,
       selecting: otherInstances[7].key, jumpLabels: true)
 
-    // ImageRenderer draws ScrollView content as empty, so render through the real panel: the
-    // hosting view is laid out and scrolled on the run loop, then captured with cacheDisplay.
+    // Render through the real panel, so sizing, row windows (`n more`) and the material match
+    // the app: the hosting view is laid out on the run loop, then captured with cacheDisplay.
     let base = URL(fileURLWithPath: path)
     let stem = base.deletingPathExtension().path
     let panel = OverlayPanel()
@@ -102,7 +104,7 @@ enum Snapshot {
       try? data.write(to: url)
       let visible = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
       print(
-        "snapshot: wrote \(url.path) (\(rep.pixelsWide)x\(rep.pixelsHigh)); panel \(panel.frame.size), 90% width = \(visible.width * 0.9), 80% height = \(visible.height * 0.8)"
+        "snapshot: wrote \(url.path) (\(rep.pixelsWide)x\(rep.pixelsHigh)); panel \(panel.frame.size), 90% width = \(visible.width * 0.9), 70% height = \(visible.height * 0.7)"
       )
     }
     func shot(_ state: OverlayState, _ groups: [String], _ suffix: String) {
@@ -115,6 +117,7 @@ enum Snapshot {
     shot(tag, groups, "tag")
     shot(rename, groups, "rename")
     shot(help, groups, "help")
+    shot(helpNoLabels, groups, "help-nolabels")
     shot(empty, [], "empty")
     shot(wide, wideStore.groupNames, "wide")
     panel.showHints = false

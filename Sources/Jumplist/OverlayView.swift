@@ -91,7 +91,7 @@ struct OverlayView: View {
     let columns = state.visibleColumns
     VStack(alignment: .leading, spacing: 10) {
       if case .help = state.mode {
-        HelpSheet()
+        HelpSheet(jumpLabels: state.jumpLabels)
       } else {
         if model.showHints, showFirstRunHint(columns, state.mode) {
           HStack(spacing: 6) {
@@ -461,6 +461,7 @@ private func promptField(_ name: String, _ value: String, active: Bool, selected
 /// Every overlay key, in two columns: Navigate + Act, Groups + Text fields.
 private struct HelpSheet: View {
   typealias Entry = (keys: String, text: String)
+  let jumpLabels: Bool
 
   static let navigate: [Entry] = [
     ("h l  ← →", "previous / next group"),
@@ -476,7 +477,7 @@ private struct HelpSheet: View {
     ("⏎", "switch to the window"),
     ("a s d f …", "jump to a window (z y b: two-key labels)"),
     ("⇧⏎", "switch, and open a window if the app has none"),
-    ("esc  ⌃[  ⌃C  q", "close (esc first cancels a count)"),
+    ("esc  ⌃[  ⌃C  q", "close (esc first cancels a count or label prefix)"),
     ("/", "filter"),
     ("?", "this help"),
   ]
@@ -507,7 +508,7 @@ private struct HelpSheet: View {
     HStack(alignment: .top, spacing: 28) {
       VStack(alignment: .leading, spacing: 14) {
         section("Navigate", Self.navigate)
-        section("Act", Self.act)
+        section("Act", jumpLabels ? Self.act : Self.act.filter { !$0.keys.hasPrefix("a s d f") })
       }
       VStack(alignment: .leading, spacing: 14) {
         section("Groups", Self.groups)

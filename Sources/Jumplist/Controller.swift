@@ -294,6 +294,7 @@ final class Controller {
         let action = s.chords[chord]
         if s.overlayVisible {
           // A release whose flagsChanged was missed still ends the hold before this key counts.
+          // Deliberate: that key then triggers the switch (via `release`) and is itself dropped.
           let released = s.hold.modifiersChanged(to: chord.modifiers)
           if !isRepeat {
             s.openingPressHeld = false
@@ -548,9 +549,10 @@ final class Controller {
   }
 
   /// The overlay chord's modifiers were released after stepping with it: switch to the
-  /// selection exactly as ⏎ does.
+  /// selection exactly as ⏎ does. Only in normal mode: a release must never commit a tag,
+  /// filter, rename or help mode.
   private func holdReleased() {
-    guard overlay != nil else { return }
+    guard case .normal = overlay?.mode else { return }
     handleOverlayKey(.enter)
   }
 

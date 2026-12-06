@@ -295,11 +295,13 @@ private struct IconCell: View {
           .frame(width: OverlayMetrics.chipWidth, height: 16)
           .background(
             RoundedRectangle(cornerRadius: 4, style: .continuous)
-              .fill(item.label == nil ? Color.clear : (isSelected ? Color.white.opacity(0.25) : accent.opacity(0.18)))
+              // Selected: an opaque accent chip, so white text reads on the translucent tile in
+              // light mode too.
+              .fill(item.label == nil ? Color.clear : (isSelected ? accent : accent.opacity(0.18)))
           )
       }
       Circle()
-        .fill(isFocused ? (isSelected ? Color.white : accent) : Color.clear)
+        .fill(isFocused ? (isSelected ? Color.primary : accent) : Color.clear)
         .frame(width: 4, height: 4)
     }
     .padding(4)

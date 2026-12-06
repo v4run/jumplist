@@ -110,6 +110,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
   /// General tab to `out.png`, the same with launch at login awaiting approval and an error
   /// to `out-approval.png`, the Keys tab with a conflict error and a recording field to
   /// `out-keys.png`, direct group keys set to ⌃ (with its warning) to `out-keys-group.png`,
+  /// the General tab with a ⇧⇥ overlay chord (hold-to-switch disabled) to `out-nohold.png`,
   /// then exits. Nothing is written to the config.
   @MainActor
   enum SettingsSnapshot {
@@ -143,6 +144,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
       model.errors = [:]
       model.config.groupJump = [.ctrl]  // saved, with the ⌃1–9 warning under the row
       settings.capture(to: URL(fileURLWithPath: stem + "-keys-group.png"))
+
+      model.config.groupJump = nil
+      model.tab = .general
+      model.loginStatus = .notRegistered
+      model.loginError = nil
+      model.saveError = nil
+      model.config.keys[.overlay] = KeyChord(keyCode: 48, modifiers: [.shift])
+      settings.capture(to: URL(fileURLWithPath: stem + "-nohold.png"))
       exit(0)
     }
   }

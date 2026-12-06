@@ -77,6 +77,12 @@ final class SettingsModel {
   func setHoldToSwitch(_ on: Bool) { save("ui", [("hold_to_switch", on ? "true" : "false")]) }
 
   /// The overlay chord's modifiers as symbols (`⌥`), for the hold-to-switch label.
+  /// Hold-to-switch only works when the overlay chord has ⌘, ⌥ or ⌃ to hold.
+  var canHoldToSwitch: Bool {
+    guard let chord = config.keys[.overlay] else { return false }
+    return !chord.modifiers.isDisjoint(with: [.cmd, .alt, .ctrl])
+  }
+
   var overlayModifiers: String {
     guard let chord = config.keys[.overlay] else { return "the modifiers" }
     let full = displayString(chord)
@@ -299,9 +305,16 @@ private struct GeneralSettings: View {
         Toggle(
           "Show jump labels",
           isOn: Binding(get: { model.config.ui.jumpLabels }, set: { model.setJumpLabels($0) }))
-        Toggle(
-          "Hold \(model.overlayModifiers) to switch on release",
-          isOn: Binding(get: { model.config.ui.holdToSwitch }, set: { model.setHoldToSwitch($0) }))
+        if model.canHoldToSwitch {
+          Toggle(
+            "Hold \(model.overlayModifiers) to switch on release",
+            isOn: Binding(get: { model.config.ui.holdToSwitch }, set: { model.setHoldToSwitch($0) }))
+        } else {
+          VStack(alignment: .leading, spacing: 2) {
+            Toggle("Hold to switch on release", isOn: .constant(false)).disabled(true)
+            Text("Needs a ⌘, ⌥ or ⌃ overlay chord.").font(.callout).foregroundStyle(.secondary)
+          }
+        }
         Picker(
           "Overlay layout",
           selection: Binding(get: { model.config.ui.layout }, set: { model.setLayout($0) })

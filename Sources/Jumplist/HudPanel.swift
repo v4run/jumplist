@@ -118,7 +118,9 @@ private struct StripView: View {
       .frame(minWidth: 16, minHeight: 16)
       .background(
         RoundedRectangle(cornerRadius: 4, style: .continuous)
-          .fill(item.label == nil ? Color.clear : (selected ? Color.white.opacity(0.25) : Color.accentColor.opacity(0.18)))
+          // Selected: an opaque accent chip, so white text reads on the translucent tile in
+          // light mode too.
+          .fill(item.label == nil ? Color.clear : (selected ? Color.accentColor : Color.accentColor.opacity(0.18)))
       )
   }
 
@@ -133,7 +135,9 @@ private struct StripView: View {
 }
 
 /// Brief confirmation shown after a global hotkey switch, on the overlay's frosted material:
-/// borderless, non-activating, ignores the mouse, never key. Stays 0.7 s, fades over 0.15 s; a repeated `show` restarts the timer.
+/// borderless, non-activating, ignores the mouse, never key. Fades and scales in over 0.12 s
+/// like the overlay, stays 0.7 s, fades out over 0.15 s; a repeated `show` while visible
+/// restarts the timer without re-animating.
 @MainActor
 final class HudPanel {
   private let panel: NSPanel
@@ -188,14 +192,20 @@ final class HudPanel {
         width: size.width, height: size.height),
       display: true)
     panel.invalidateShadow()
-    // Cancel any in-flight fade animation (a plain `alphaValue = 1` can lose to it).
-    NSAnimationContext.runAnimationGroup { ctx in
-      ctx.duration = 0
-      panel.animator().alphaValue = 1
-    }
-    panel.alphaValue = 1
     // A hidden app's windows stay off screen (e.g. after a hide fallback on closing Settings).
     if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+    if panel.isVisible {
+      // Already up (or fading out): snap back to opaque without re-animating. Cancel any
+      // in-flight fade animation (a plain `alphaValue = 1` can lose to it).
+      NSAnimationContext.runAnimationGroup { ctx in
+        ctx.duration = 0
+        panel.animator().alphaValue = 1
+      }
+      panel.alphaValue = 1
+    } else {
+      // Same entrance as the overlay: ~120 ms fade and scale (fade only under Reduce Motion).
+      if let view = panel.contentView { PanelMaterial.animateIn(panel, view: view) }
+    }
     panel.orderFrontRegardless()
     hideTask = Task { [weak self] in
       try? await Task.sleep(for: .seconds(hold))
