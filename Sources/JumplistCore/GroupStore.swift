@@ -277,10 +277,12 @@ public struct GroupStore: Equatable, Sendable {
             list.insert(key, at: at)
             members[name] = list
         } else {
-            if self.group(of: key) != nil { untag(key) }
             var list = shown.filter { $0 != key }
             let at = before.flatMap { list.firstIndex(of: $0) } ?? list.count
             list.insert(key, at: at)
+            // Already there: change nothing (an untouched `other` keeps its launch order).
+            if self.group(of: key) == nil, list == shown { return }
+            if self.group(of: key) != nil { untag(key) }
             otherOrder = list
         }
     }

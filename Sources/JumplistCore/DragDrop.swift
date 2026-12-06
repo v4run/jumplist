@@ -27,12 +27,18 @@ public enum DropAxis: Sendable { case vertical, horizontal }
 
 /// The drop target under `point`: on an item, before it (first half along `axis`) or before the
 /// next item of its group (second half; the group's end after its last); elsewhere in a group's
-/// area, that group's end; else nil. `items` are in display order.
-public func dropTarget(at point: CGPoint, items: [DropItem], groups: [DropGroup], axis: DropAxis) -> DropTarget? {
+/// area, that group's end; else nil. `items` are in display order. `following` maps each key to
+/// the next one in its group's full order (rows hidden behind "n more" included); without it the
+/// next drawn item is used.
+public func dropTarget(
+    at point: CGPoint, items: [DropItem], groups: [DropGroup], axis: DropAxis,
+    following: [WindowKey: WindowKey]? = nil
+) -> DropTarget? {
     if let i = items.firstIndex(where: { $0.rect.contains(point) }) {
         let item = items[i]
         let firstHalf = axis == .vertical ? point.y < item.rect.midY : point.x < item.rect.midX
         if firstHalf { return DropTarget(group: item.group, before: item.key) }
+        if let following { return DropTarget(group: item.group, before: following[item.key]) }
         let next = items[(i + 1)...].first { $0.group == item.group }
         return DropTarget(group: item.group, before: next?.key)
     }

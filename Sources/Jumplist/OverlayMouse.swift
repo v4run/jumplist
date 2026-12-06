@@ -120,8 +120,10 @@ extension View {
     -> some View
   {
     let target = drag?.target
-    let before = target.map { $0.before == item.key && $0.group == dropGroup(column) } ?? false
-    let after = target.map { $0.before == nil && $0.group == dropGroup(column) && shown.last == item.key } ?? false
+    let markerAfter = drag?.markerAfter
+    let before = markerAfter == nil && (target.map { $0.before == item.key && $0.group == dropGroup(column) } ?? false)
+    let after = markerAfter.map { $0 == item.key }
+      ?? (target.map { $0.before == nil && $0.group == dropGroup(column) && shown.last == item.key } ?? false)
     return modifier(DropMarker(before: before, after: after, axis: axis))
       .opacity(drag?.key == item.key ? 0.35 : 1)
   }
@@ -132,6 +134,9 @@ struct OverlayDrag: Equatable {
   var key: WindowKey
   var point: CGPoint
   var target: DropTarget?
+  /// The drawn item the marker goes after (the pointer is on its second half); nil: the marker
+  /// goes before `target.before`, or after the group's last drawn item at its end.
+  var markerAfter: WindowKey?
 }
 
 /// The overlay's hosting view, which also tracks the mouse: a press pins the overlay, a click
@@ -182,19 +187,42 @@ final class OverlayHostingView: NSHostingView<OverlayView> {
       guard case .normal = model.state.mode, hypot(p.x - pressed.point.x, p.y - pressed.point.y) > 4 else { return }
       model.drag = OverlayDrag(key: pressed.key, point: p, target: nil)
     }
-    let axis: DropAxis = model.layout == .strip ? .horizontal : .vertical
-    let target = dropTarget(at: p, items: dropItems(), groups: dropGroups(), axis: axis)
-    let inside = bounds.contains(convert(event.locationInWindow, from: nil))
-    // In a gap between items the last target stays; outside the overlay there is none.
     model.drag?.point = p
-    model.drag?.target = inside ? (target ?? model.drag?.target) : nil
+    retarget(p, inside: bounds.contains(convert(event.locationInWindow, from: nil)))
+  }
+
+  /// The drop target (and where its marker goes) for `p`. In a gap between items the last target
+  /// stays; outside the overlay there is none.
+  private func retarget(_ p: CGPoint, inside: Bool) {
+    guard inside else {
+      model.drag?.target = nil
+      model.drag?.markerAfter = nil
+      return
+    }
+    let axis: DropAxis = model.layout == .strip ? .horizontal : .vertical
+    let items = dropItems()
+    // Next in each group's full order, so a drop after the last drawn row of a group with rows
+    // hidden below lands before the first hidden one (where the marker shows), not at the end.
+    var following: [WindowKey: WindowKey] = [:]
+    for column in model.state.visibleColumns {
+      for (a, b) in zip(column.items, column.items.dropFirst()) { following[a.key] = b.key }
+    }
+    guard let target = dropTarget(at: p, items: items, groups: dropGroups(), axis: axis, following: following)
+    else { return }
+    let hovered = items.first { $0.rect.contains(p) }
+    let secondHalf = hovered.map { axis == .vertical ? p.y >= $0.rect.midY : p.x >= $0.rect.midX } ?? false
+    model.drag?.target = target
+    model.drag?.markerAfter = secondHalf ? hovered?.key : nil
   }
 
   override func mouseUp(with event: NSEvent) {
     defer { pressed = nil }
-    if let drag = model.drag {
+    if model.drag != nil {
+      // The overlay may have redrawn since the last move: aim at what is under the pointer now.
+      retarget(point(event), inside: bounds.contains(convert(event.locationInWindow, from: nil)))
+      let drag = model.drag
       model.drag = nil
-      if let target = drag.target { onDrop?(drag.key, target) }
+      if let drag, let target = drag.target { onDrop?(drag.key, target) }
       return
     }
     guard let pressed, case .normal = model.state.mode,

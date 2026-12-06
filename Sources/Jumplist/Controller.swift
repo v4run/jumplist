@@ -655,8 +655,13 @@ final class Controller {
       regrouped(key)
     case .place(let key, let group, let before):
       let shown = columns().first { dropGroup($0) == group }?.items.map(\.key) ?? []
-      if present.contains(key) { store.place(key, inGroup: group, before: before, shown: shown) }
-      regrouped(key)
+      // A group removed mid-drag (config reload) is not re-created by a drop.
+      let groupGone = group.map { g in !store.groupNames.contains { $0.caseInsensitiveCompare(g) == .orderedSame } } ?? false
+      if present.contains(key), !groupGone {
+        let was = store
+        store.place(key, inGroup: group, before: before, shown: shown)
+        if store != was { regrouped(key) }
+      }
     case .reorder(let key, let delta):
       let other = columns().first(where: \.isOther)?.items.map(\.key) ?? []
       if present.contains(key) { store.reorder(key, delta: delta, other: other) }

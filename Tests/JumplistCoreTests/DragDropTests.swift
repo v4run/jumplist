@@ -76,3 +76,19 @@ private let groups: [DropGroup] = [
   s.select(k(2)); #expect(s.selectedKey == k(2))
   s.select(k(9)); #expect(s.selectedKey == k(2))
 }
+
+// A group with rows hidden below the drawn ones: dropping after the last drawn row goes before
+// the first hidden one, not to the end of the whole group.
+@Test func dropTargetAfterTheLastDrawnRowUsesTheFullOrder() {
+  let drawn = [DropItem(key: k(1), group: "a", rect: CGRect(x: 0, y: 0, width: 100, height: 30))]
+  let t = dropTarget(at: CGPoint(x: 50, y: 25), items: drawn, groups: [], axis: .vertical,
+                     following: [k(1): k(2), k(2): k(3)])
+  #expect(t == DropTarget(group: "a", before: k(2)))
+}
+@Test func noOpDropInOtherKeepsLaunchOrder() {
+  var (s, i) = fixture()
+  let before = s
+  s.place(k(4), inGroup: nil, before: k(5), shown: shown(s, i, "other"))
+  s.place(k(5), inGroup: nil, before: k(6), shown: shown(s, i, "other"))
+  #expect(s == before)
+}
