@@ -41,8 +41,8 @@ public struct OverlayState: Equatable, Sendable {
     /// How motion keys map onto the layout. Columns: j/k (↓/↑, ⌃N/⌃P) move within a column, h/l
     /// (←/→) between columns keeping the row. List: j/k step through items across sections without
     /// wrapping; h/l go to the first item of the previous/next section. Strip (groups side by side):
-    /// the list's axes swapped — h/l step through windows, j/k jump groups; H/L reorder, J/K move
-    /// to another group.
+    /// the list's axes swapped — h/l step through windows, j/k jump groups by keyboard position
+    /// (j left, k right; ↓/↑ next/previous); Shift moves the window the same way.
     public var layout: OverlayLayout = .columns
     /// Set once any mode (filter, tag, rename, help) was entered: releasing a held overlay chord
     /// then no longer picks the selection; the overlay stays until ⏎ or Esc.
@@ -238,8 +238,9 @@ public struct OverlayState: Equatable, Sendable {
             }
             reset(&self)
             switch ch {
-            case "j": step(by: n)
-            case "k": step(by: -n)
+            // In the strip, j/k follow their keyboard position: j (left of k) goes left.
+            case "j": step(by: layout == .strip ? -n : n)
+            case "k": step(by: layout == .strip ? n : -n)
             case "l": stepColumn(by: n)
             case "h": stepColumn(by: -n)
             case "g": gPending = true; count = hadCount ? n : nil
@@ -258,8 +259,8 @@ public struct OverlayState: Equatable, Sendable {
                 case .columns: return vertical ? .reorder(key, delta: delta) : .moveGroup(key, delta: delta)
                 case .list:
                     return vertical ? .moveAlong(key, delta: delta) : .moveToNeighbourStart(key, delta: delta)
-                case .strip:
-                    return vertical ? .moveToNeighbourStart(key, delta: delta) : .moveAlong(key, delta: delta)
+                case .strip:  // J/K follow j/k: J goes left
+                    return vertical ? .moveToNeighbourStart(key, delta: -delta) : .moveAlong(key, delta: delta)
                 }
             case "/": mode = .filter(query: "")
             case "t": beginTag()

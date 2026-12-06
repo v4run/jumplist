@@ -77,9 +77,10 @@ bottom line. Switching layout applies at once, even to an open overlay.
   Wider than 90% of the screen, it shows the icons around the selection with `◂ n more` /
   `n more ▸` (icons never shrink). Keys follow the strip's axes: `h`/`l` (←/→, ⌃N/⌃P, with
   counts) step through windows and **cross into the neighbouring cluster** (no wrap at the
-  ends); `j`/`k` (↓/↑) go to the **first window** of the next/previous cluster (nothing at the
-  last/first); `H`/`L` move the window one step left/right, crossing into the neighbouring
-  cluster, and `J`/`K` move it to the start of the next/previous cluster. Help (`?`) and the key hint show these. Filter, tag and rename prompts
+  ends); `j`/`k` go to the **first window** of the cluster on the left/right — by keyboard
+  position, `j` being left of `k` (↓/↑: next/previous; nothing at the ends); `H`/`L` move the
+  window one step left/right, crossing into the neighbouring cluster, and `J`/`K` move it to the
+  start of the cluster on the left/right. Help (`?`) and the key hint show these. Filter, tag and rename prompts
   appear in the bottom line.
 
 When nothing is grouped, a hint says to press `t` to tag the window (`key_hints = false` hides it).
@@ -328,7 +329,7 @@ switches on release: tap ⌥⇥, carry on with the keys below, and press Enter.
 
 | Keys | Action |
 | --- | --- |
-| `j` / `k`, ↓ / ↑, ⌃N / ⌃P, ⌃J / ⌃K | Down / up in the column (accepts a count, e.g. `3j`); in the list layout, across sections; in the strip, next / previous group (⌃N / ⌃P: next / previous item) |
+| `j` / `k`, ↓ / ↑, ⌃N / ⌃P, ⌃J / ⌃K | Down / up in the column (accepts a count, e.g. `3j`); in the list layout, across sections; in the strip, `j` / `k` the group on the left / right and ↓ / ↑ the next / previous group (⌃N / ⌃P: next / previous item) |
 | `h` / `l`, ← / → | Previous / next column (accepts a count); in the list layout, the section's first item; in the strip, previous / next item across groups |
 | ⇥ / ⇧⇥, ⌥⇥ / ⌥⇧⇥ | Next / previous item across columns (wraps) |
 | `gg` / `G` / `{n}G` | First / last / nth item in the column |
@@ -343,7 +344,7 @@ switches on release: tap ⌥⇥, carry on with the keys below, and press Enter.
 | `t` | Tag mode |
 | `x` | Untag (move to `other`) |
 | `H` / `L` | Columns: move the item to the previous / next group (hidden groups are skipped, as with `<` / `>`), or to `other` past the last visible one. List: to the start of the previous / next group. Strip: one step left / right, crossing into the neighbouring group |
-| `J` / `K` | Columns: move the item down / up within its group (in `other` too). List: one step down / up, crossing into the neighbouring group. Strip: to the start of the next / previous group |
+| `J` / `K` | Columns: move the item down / up within its group (in `other` too). List: one step down / up, crossing into the neighbouring group. Strip: to the start of the group on the left / right |
 | `R` | Rename the current group (on a named group's column) |
 | `<` / `>` | Move the current group left / right: its column and number change, and hidden groups are skipped |
 | `D` | Delete the current group: its items go to `other` and lose their aliases |

@@ -98,8 +98,8 @@ private func layout(_ s: GroupStore, _ insts: [Instance]) -> [[WindowKey]] {
   s.layout = .strip
   #expect(s.handle(.char("L")) == .moveAlong(k(2), delta: 1))
   #expect(s.handle(.char("H")) == .moveAlong(k(2), delta: -1))
-  #expect(s.handle(.char("J")) == .moveToNeighbourStart(k(2), delta: 1))
-  #expect(s.handle(.char("K")) == .moveToNeighbourStart(k(2), delta: -1))
+  #expect(s.handle(.char("J")) == .moveToNeighbourStart(k(2), delta: -1))  // left, like j
+  #expect(s.handle(.char("K")) == .moveToNeighbourStart(k(2), delta: 1))
   s.layout = .columns
   #expect(s.handle(.char("J")) == .reorder(k(2), delta: 1))
   #expect(s.handle(.char("L")) == .moveGroup(k(2), delta: 1))

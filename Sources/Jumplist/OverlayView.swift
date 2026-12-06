@@ -469,7 +469,7 @@ private struct HelpSheet: View {
   /// The strip lays groups side by side, so its axes are swapped.
   var navigate: [Entry] {
     let axes: [Entry] = layout == .strip
-      ? [("h l  ← →", "previous / next item, across groups"), ("j k  ↓ ↑", "next / previous group")]
+      ? [("h l  ← →", "previous / next item, across groups"), ("j k", "group on the left / right"), ("↓ ↑", "next / previous group")]
       : [("h l  ← →", "previous / next group"), ("j k  ↓ ↑", "next / previous item")]
     return axes + Self.navigateRest
   }
@@ -498,7 +498,7 @@ private struct HelpSheet: View {
     case .list:
       moves = [("J  K", "move window down / up, across groups"), ("H  L", "move window to previous / next group's start")]
     case .strip:
-      moves = [("H  L", "move window left / right, across groups"), ("J  K", "move window to next / previous group's start")]
+      moves = [("H  L", "move window left / right, across groups"), ("J  K", "move window to the left / right group's start")]
     }
     return [("t", "tag into a group (with alias)"), ("x", "untag (back to other)")] + moves + Self.groupsRest
   }

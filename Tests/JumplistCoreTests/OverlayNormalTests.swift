@@ -100,12 +100,15 @@ private let cols = [col("a", [k(1), k(2), k(3)], number: 1), col("b", [k(4)], nu
   _ = s.handle(.char("3")); _ = s.handle(.char("h")); #expect(s.selectedKey == k(1))
   _ = s.handle(.left); #expect(s.selectedKey == k(1))
 }
-@Test func stripJKJumpGroups() {
+// Strip: j sits left of k on the keyboard, so j goes to the group on the left, k to the right.
+@Test func stripJKJumpGroupsByKeyPosition() {
   var s = OverlayState(columns: [col("a", [k(1), k(2)]), col("b", [k(3), k(4)])], groupNames: ["a","b"], selecting: k(2))
   s.layout = .strip
-  _ = s.handle(.char("j")); #expect(s.selectedKey == k(3))
-  _ = s.handle(.char("l")); _ = s.handle(.down); #expect(s.selectedKey == k(4))  // last group: stays
-  _ = s.handle(.char("k")); #expect(s.selectedKey == k(1))
+  _ = s.handle(.char("k")); #expect(s.selectedKey == k(3))
+  _ = s.handle(.char("l")); _ = s.handle(.char("k")); #expect(s.selectedKey == k(4))  // last group: stays
+  _ = s.handle(.char("j")); #expect(s.selectedKey == k(1))
+  _ = s.handle(.char("j")); #expect(s.selectedKey == k(1))
+  _ = s.handle(.down); #expect(s.selectedKey == k(3))  // arrows keep next / previous
   _ = s.handle(.up); #expect(s.selectedKey == k(1))
 }
 @Test func stripCtrlNPStepItems() {
