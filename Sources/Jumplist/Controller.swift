@@ -16,6 +16,11 @@ struct TapState: Sendable {
   /// While set (e.g. the Settings window is recording a chord), the tap matches nothing and
   /// passes every event through.
   var paused = false
+  /// Hold-and-release: armed by stepping with the overlay chord while its modifiers stay held;
+  /// releasing them then switches. Fed from keyDown and flagsChanged events.
+  var hold = HoldToSwitch()
+  /// `[ui] hold_to_switch`.
+  var holdToSwitch = true
 }
 
 /// Why global hotkeys are paused (see `Controller.setHotkeysPaused`).
@@ -91,10 +96,13 @@ final class Controller {
     syncLabels()
 
     let tap = EventTap(
+      mask: CGEventMask(1 << CGEventType.keyDown.rawValue)
+        | CGEventMask(1 << CGEventType.flagsChanged.rawValue),
       handler: Self.makeTapHandler(
         state: tapState,
         perform: { [weak self] action, start in self?.perform(action, since: start) },
         step: { [weak self] back in self?.overlayHotkeyWhileOpen(back: back) },
+        release: { [weak self] in self?.holdReleased() },
         overlayEvent: { [weak self] event in self?.handleOverlayEvent(event) }),
       onDisabled: { [weak self] in
         DispatchQueue.main.async { MainActor.assumeIsolated { self?.tapWasDisabled() } }
@@ -144,9 +152,16 @@ final class Controller {
     var map: [KeyChord: HotkeyAction] = [:]
     for (action, chord) in config.keys { map[chord] = action }
     let snapshot = map
-    tapState.withLock { $0.chords = snapshot }
+    let holdToSwitch = config.ui.holdToSwitch
+    tapState.withLock { s in
+      s.chords = snapshot
+      s.holdToSwitch = holdToSwitch
+      // Turning it off mid-hold must not switch on the coming release.
+      if !holdToSwitch { s.hold.reset() }
+    }
     ui = config.ui
     if !ui.switchPopup { hud.hide() }
+    hud.showLabels = ui.jumpLabels
     panel.showHints = ui.keyHints
     refreshOverlay()
   }
@@ -240,44 +255,72 @@ final class Controller {
 
   /// Builds the tap handler. Runs inside the tap callback: only consults the lock-protected
   /// snapshot and reads the event, then hops to main for the work.
+  ///
+  /// Hold-and-release: every event updates `TapState.hold` from its modifier flags before a
+  /// chord press is counted, so a release is always seen before a later step. `flagsChanged`
+  /// events always pass through and matter only while the overlay is visible; an armed release
+  /// calls `release` on main.
   nonisolated private static func makeTapHandler(
     state: OSAllocatedUnfairLock<TapState>,
     perform: @escaping @MainActor @Sendable (HotkeyAction, ContinuousClock.Instant) -> Void,
     step: @escaping @MainActor @Sendable (Bool) -> Void,
+    release: @escaping @MainActor @Sendable () -> Void,
     overlayEvent: @escaping @MainActor @Sendable (CGEvent) -> Void
   ) -> @Sendable (CGEvent) -> Bool {
     return { event in
+      if event.type == .flagsChanged {
+        let now = modifiers(of: event.flags)
+        let fire = state.withLock { s in
+          guard !s.paused, s.overlayVisible else { return false }
+          return s.hold.modifiersChanged(to: now)
+        }
+        if fire { DispatchQueue.main.async { MainActor.assumeIsolated { release() } } }
+        return false
+      }
       let start = ContinuousClock.now
       let chord = chord(from: event)
       let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
-      let decision: TapDecision = state.withLock { s in
-        if s.paused { return .pass }
+      let (decision, released): (TapDecision, Bool) = state.withLock { s in
+        if s.paused { return (.pass, false) }
         let action = s.chords[chord]
         if s.overlayVisible {
+          // A release whose flagsChanged was missed still ends the hold before this key counts.
+          let released = s.hold.modifiersChanged(to: chord.modifiers)
           if !isRepeat {
             s.openingPressHeld = false
           } else if s.openingPressHeld {
-            return .swallow
+            return (.swallow, released)
           }
           // The overlay chord steps forward, the chord plus ⇧ steps back (repeats keep stepping).
-          if action == .overlay { return .step(back: false) }
+          if action == .overlay {
+            s.hold.chordPressed()
+            return (.step(back: false), released)
+          }
           if chord.modifiers.contains(.shift) {
             var plain = chord
             plain.modifiers.remove(.shift)
-            if s.chords[plain] == .overlay { return .step(back: true) }
+            if s.chords[plain] == .overlay {
+              s.hold.chordPressed()
+              return (.step(back: true), released)
+            }
           }
-          return .overlayKey
+          s.hold.otherKey()
+          return (.overlayKey, released)
         }
-        guard let action else { return .pass }
-        if isRepeat { return .swallow }  // global hotkeys ignore auto-repeat
+        guard let action else { return (.pass, false) }
+        if isRepeat { return (.swallow, false) }  // global hotkeys ignore auto-repeat
         // Claim the keyboard now so keys typed before the panel appears go to the overlay
         // (main-queue order guarantees they are handled after it opens).
         if action == .overlay {
           s.overlayVisible = true
           s.openingPressHeld = true
+          // Only ⌘ ⌥ ⌃ can be held to switch on release; without one, arming is impossible.
+          let held = s.holdToSwitch ? chord.modifiers.intersection([.cmd, .alt, .ctrl]) : []
+          s.hold.opened(holding: held)
         }
-        return .hotkey(action)
+        return (.hotkey(action), false)
       }
+      if released { DispatchQueue.main.async { MainActor.assumeIsolated { release() } } }
       switch decision {
       case .pass:
         return false
@@ -317,19 +360,27 @@ final class Controller {
 
   nonisolated static func chord(from event: CGEvent) -> KeyChord {
     let code = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
-    let flags = event.flags
+    return KeyChord(keyCode: code, modifiers: modifiers(of: event.flags))
+  }
+
+  nonisolated static func modifiers(of flags: CGEventFlags) -> Set<Modifier> {
     var mods: Set<Modifier> = []
     if flags.contains(.maskCommand) { mods.insert(.cmd) }
     if flags.contains(.maskAlternate) { mods.insert(.alt) }
     if flags.contains(.maskControl) { mods.insert(.ctrl) }
     if flags.contains(.maskShift) { mods.insert(.shift) }
-    return KeyChord(keyCode: code, modifiers: mods)
+    return mods
   }
 
   func perform(_ action: HotkeyAction, since start: ContinuousClock.Instant = .now) {
     if isSettingsKey() {
       // The tap claimed the keyboard for the overlay chord; give it back.
-      if action == .overlay, overlay == nil { tapState.withLock { $0.overlayVisible = false } }
+      if action == .overlay, overlay == nil {
+        tapState.withLock { s in
+          s.overlayVisible = false
+          s.hold.reset()
+        }
+      }
       return
     }
     let target: WindowKey?
@@ -398,7 +449,10 @@ final class Controller {
     guard overlay == nil else { return }  // already open: ignore the hotkey
     // The tap may have claimed the keyboard (`overlayVisible`) just before a pause; give it back.
     guard !isSettingsKey(), !tapState.withLock({ $0.paused }) else {
-      tapState.withLock { $0.overlayVisible = false }
+      tapState.withLock { s in
+        s.overlayVisible = false
+        s.hold.reset()
+      }
       return
     }
     hud.hide()
@@ -406,7 +460,12 @@ final class Controller {
     let state = OverlayState(
       columns: cols, groupNames: store.groupNames, selecting: focusAnchor(cols), jumpLabels: ui.jumpLabels)
     overlay = state
-    tapState.withLock { $0.overlayVisible = true }
+    tapState.withLock { s in
+      // The tap claimed the keyboard (and set up the hold) for a chord press; any other way of
+      // opening (e.g. a menu) cannot be held, so it can never switch on release.
+      if !s.overlayVisible { s.hold.opened(holding: []) }
+      s.overlayVisible = true
+    }
     panel.show(
       state, groupNames: store.groupNames, focusedKey: tracker.focusedKey,
       focusedFrame: screenFrame(of: tracker.focusedKey))
@@ -417,7 +476,10 @@ final class Controller {
   }
 
   private func hideOverlay() {
-    tapState.withLock { $0.overlayVisible = false }
+    tapState.withLock { s in
+      s.overlayVisible = false
+      s.hold.reset()
+    }
     overlay = nil
     panel.hide()
     if let m = mouseMonitor {
@@ -445,6 +507,13 @@ final class Controller {
   private func overlayHotkeyWhileOpen(back: Bool) {
     guard overlay != nil else { return }
     handleOverlayKey(back ? .backtab : .tab)
+  }
+
+  /// The overlay chord's modifiers were released after stepping with it: switch to the
+  /// selection exactly as ⏎ does.
+  private func holdReleased() {
+    guard overlay != nil else { return }
+    handleOverlayKey(.enter)
   }
 
   private func handleOverlayEvent(_ event: CGEvent) {

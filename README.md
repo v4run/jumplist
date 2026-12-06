@@ -122,7 +122,7 @@ key_hints      = true        # show hint lines in the overlay
 overlay_screen = "focused"   # "focused" or "mouse"
 windowless     = "activate"  # "activate" (like ⌘⇥) or "reopen" (like a Dock click)
 jump_labels    = true        # letter chips on overlay rows; typing one switches
-hold_to_switch = true        # hold the overlay modifiers, release to switch (coming soon)
+hold_to_switch = true        # step with the overlay chord held, release to switch
 ```
 
 - `groups` must come before `[keys]`. It can span several lines (`groups = [` … `]`, with
@@ -139,8 +139,9 @@ hold_to_switch = true        # hold the overlay modifiers, release to switch (co
   permission, but it only works when one copy of the app is running: with several (say, Chrome
   profiles run as separate processes) Jumplist can't target one, so it just brings it forward.
   `jump_labels` shows the [jump labels](#the-overlay) and makes typing one switch; `false` hides
-  them and letters keep their other meanings. `hold_to_switch` is read and saved now; its
-  behaviour (release the overlay chord's modifiers to switch) arrives in a later version.
+  them and letters keep their other meanings. `hold_to_switch` turns on
+  [hold-and-release](#overlay-keys): step with the overlay chord while its modifiers stay held,
+  then release them to switch; `false` keeps the overlay open on release.
   A bad value (not `true`/`false`, or an unknown
   `overlay_screen`) or an unknown key is ignored, keeps the default, and adds a warning such as
   `line 12: overlay_screen must be "focused" or "mouse"`. Changes apply right away, with no
@@ -226,12 +227,23 @@ You can change these in Settings → Keys, or in `[keys]`. Hotkeys ignore auto-r
 
 ## Switch HUD
 
-After a global hotkey switches window, a small dark pill appears for 0.7 s (then fades) in the
+After a global hotkey switches window, a small popup appears for 0.7 s (then fades) in the
 lower part of the screen that holds the focused window (or the mouse's screen with
-`overlay_screen = "mouse"`). Set `switch_popup = false` to turn it off. It reads `group · 2/5 · App — title`:
-the group (or `other`), the item's position in that column, and the item. Another switch
-restarts it. It never takes focus and ignores the mouse. It is not shown while the overlay is
-open. When there is nowhere to go, it says so:
+`overlay_screen = "mouse"`). Set `switch_popup = false` to turn it off. It is a strip of the group
+you landed in, on the same frosted material as the overlay (light or dark with the system, opaque
+under Reduce Transparency):
+
+- the header is the group's number and name (`1 · API`), or just `OTHER`;
+- below it, each window in the group as its app icon, in the group's order, with its jump label
+  under it (when `jump_labels` is on);
+- the window you landed on is larger, on an accent-tinted tile, and its title (`App — title`)
+  shows under the strip;
+- a group with more than 9 windows shows the 9 nearest the target, with `+n` at either end for
+  the ones left out.
+
+⌥` and landing in `other` use the same strip, for whichever group the target is in. Another
+switch restarts it. It never takes focus and ignores the mouse. It is not shown while the overlay
+is open. When there is nowhere to go, it shows a one-line message instead:
 
 - `No other window in <group>` for ⌥] / ⌥[;
 - `No other group` for ⌥} / ⌥{;
@@ -241,14 +253,21 @@ open. When there is nowhere to go, it says so:
 ## Overlay keys
 
 The overlay opens with the focused item selected. While it is open, it captures every key.
-Clicking anywhere outside it, or activating another app, closes it. Esc (or `q`) closes it;
-releasing ⌥ does nothing.
+Clicking anywhere outside it, or activating another app, closes it. Esc (or `q`) closes it.
 
 **Stepping with the open chord.** While the overlay is open, ⌥⇥ (or ⇥) steps to the next item
 and ⇧⇥ (or ⌥⇧⇥) steps to the previous one. Steps run in flat order across columns and wrap
 around. Holding ⌥⇥ to open the overlay does not make it start stepping: the auto-repeats of that
 first press are ignored. Then you can keep tapping ⇥ with ⌥ held, or let go of ⌥ and carry on
 with the keys below, and press Enter to switch.
+
+**Hold and release.** Tap ⌥⇥ and let go: the overlay stays open, as above. Hold ⌥ instead, press
+⇥ (or ⇧⇥) one or more times to step, and release ⌥: Jumplist switches to the selected item,
+exactly as Enter would (so `windowless` applies). Any other key while ⌥ is held (`j`, a label,
+Esc…) cancels the release-to-switch for that hold and does what it normally does; releasing ⌥
+afterwards leaves the overlay open. This uses the ⌘/⌥/⌃ modifiers of your overlay chord (extra
+modifiers such as ⇧ can come and go); a chord without one of them, or `hold_to_switch = false`,
+never switches on release.
 
 **Normal mode**
 

@@ -8,8 +8,10 @@ import SwiftUI
 /// `out-tag.png` (selected prefill), `out-rename.png`, `out-help.png`, `out-empty.png` (no named
 /// groups: first-run hint) `out-wide.png` (8 groups: horizontal scroll), `out-nohints.png` (`key_hints = false`),
 /// `out-light.png` / `out-dark.png` (forced appearance), `out-reduced.png` (Reduce Transparency
-/// look), `out-prefix.png` (pending `z` label prefix), `out-hud.png` and `out-hud-none.png`, then
-/// exits. Unless named, shots follow the system appearance.
+/// look), `out-prefix.png` (pending `z` label prefix), the switch popup as `out-hud.png` ("other",
+/// "+n" both ends, long title, a missing label), `out-hud-strip.png` / `out-hud-strip-light.png`
+/// (forced dark / light), `out-hud-strip-nolabels.png`, `out-hud-strip-reduced.png` and
+/// `out-hud-none.png`, then exits. Unless named, shots follow the system appearance.
 @MainActor
 enum Snapshot {
   static func runIfRequested() {
@@ -137,10 +139,27 @@ enum Snapshot {
         print("snapshot: wrote \(url.path) (\(rep.pixelsWide)x\(rep.pixelsHigh))")
       }
     }
-    let stripItems = [Item(key: WindowKey(pid: 1, windowID: 1), title: "Chrome", subtitle: "docs"),
-                      Item(key: WindowKey(pid: 1, windowID: 2), title: "Chrome", subtitle: "staging"),
-                      Item(key: WindowKey(pid: 1, windowID: 3), title: "Safari")]
-    hudShot(.strip(HudStrip(group: "web", number: 1, items: stripItems, selected: 1, hiddenBefore: 0, hiddenAfter: 0)), "hud")
+    let stripApps = ["Google Chrome", "Ghostty", "Xcode", "Slack", "Finder", "Notes", "Preview", "Terminal", "Mail"]
+    let stripItems = (0..<9).map { n in
+      Item(key: key(n % 6, UInt32(3000 + n)), title: stripApps[n], subtitle: n == 1 ? "~/src/api" : "window \(n + 1)",
+           label: ["a", "s", "d", "f", "g", "h", "j", "k", "l"][n])
+    }
+    let short = HudStrip(group: "api", number: 1, items: Array(stripItems.prefix(3)), selected: 1, hiddenBefore: 0, hiddenAfter: 0)
+    var long = HudStrip(group: "other", number: nil, items: stripItems, selected: 4, hiddenBefore: 3, hiddenAfter: 5)
+    long.items[4].subtitle = "a deliberately long window title that must truncate at the tail of the popup line"
+    long.items[6].label = nil
+    hudShot(.strip(long), "hud")
+    hud.appearance = NSAppearance(named: .darkAqua)
+    hudShot(.strip(short), "hud-strip")
+    hud.appearance = NSAppearance(named: .aqua)
+    hudShot(.strip(short), "hud-strip-light")
+    hud.showLabels = false
+    hudShot(.strip(short), "hud-strip-nolabels")
+    hud.showLabels = true
+    hud.forceReduceTransparency = true
+    hudShot(.strip(short), "hud-strip-reduced")
+    hud.forceReduceTransparency = false
+    hud.appearance = nil
     hudShot(.noTarget("No other window in web"), "hud-none")
     hud.hide()
     exit(0)
