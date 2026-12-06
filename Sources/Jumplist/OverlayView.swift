@@ -27,6 +27,10 @@ final class OverlayModel {
   var stripWindow: SliceWindow?
   /// `[ui] key_hints`: false hides the bottom hint line in every mode and the first-run banner.
   var showHints = true
+  /// `[ui] single_group_name = false` with one group shown: no group header.
+  var hideGroupHeaders = false
+  /// `[ui] mode_badge`: false hides the NORMAL badge.
+  var showModeBadge = true
   /// Reduce Transparency: an opaque window background replaces the material.
   var reduceTransparency = false
   #if DEBUG
@@ -127,7 +131,9 @@ struct OverlayView: View {
           columnStack(columns, state, window: columns.indices)
         }
       }
-      ModeLine(state: state, groupNames: model.groupNames, showHints: model.showHints)
+      if ModeLine.hasContent(state, showHints: model.showHints, showBadge: model.showModeBadge) {
+        ModeLine(state: state, groupNames: model.groupNames, showHints: model.showHints, showBadge: model.showModeBadge)
+      }
     }
     .padding(OverlayMetrics.panelPadding)
     .panelChrome(cornerRadius: OverlayMetrics.cornerRadius, reduceTransparency: model.reduceTransparency)
@@ -144,7 +150,8 @@ struct OverlayView: View {
           column: column, isCurrent: index == state.col,
           selectedRow: index == state.col ? state.row : nil, focusedKey: model.focusedKey,
           width: model.columnWidth,
-          rows: model.rowWindows[column.name] ?? .all(column.items.count), showLabels: chips
+          rows: model.rowWindows[column.name] ?? .all(column.items.count), showLabels: chips,
+          showHeader: !model.hideGroupHeaders
         )
       }
     }
@@ -184,12 +191,13 @@ private struct ColumnView: View {
   /// The rows drawn (the panel moves it to keep the selection inside).
   let rows: RowWindow
   let showLabels: Bool
+  let showHeader: Bool
 
   var body: some View {
     let selectedKey = selectedRow.flatMap { column.items.indices.contains($0) ? column.items[$0].key : nil }
     let range = rows.range.clamped(to: column.items.indices)
     VStack(alignment: .leading, spacing: 2) {
-      header
+      if showHeader { header }
       VStack(alignment: .leading, spacing: OverlayMetrics.rowSpacing) {
         if rows.hiddenAbove > 0 { more("▴ \(rows.hiddenAbove) more") }
         ForEach(column.items[range], id: \.key) { item in
@@ -323,12 +331,19 @@ private struct ModeLine: View {
   let state: OverlayState
   let groupNames: [String]
   let showHints: Bool
+  let showBadge: Bool
+
+  /// Normal mode with no badge, hints, count or label prefix: the line is dropped (no empty gap).
+  static func hasContent(_ state: OverlayState, showHints: Bool, showBadge: Bool) -> Bool {
+    guard case .normal = state.mode else { return true }
+    return showBadge || showHints || state.pendingCount != nil || state.labelPrefix != nil
+  }
 
   var body: some View {
     switch state.mode {
     case .normal:
       HStack(spacing: 6) {
-        modeBadge("NORMAL")
+        if showBadge { modeBadge("NORMAL") }
         if let n = state.pendingCount {
           Text("\(n)").font(.system(size: 11, weight: .semibold, design: .monospaced))
             .foregroundStyle(Color.accentText)

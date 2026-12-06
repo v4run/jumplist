@@ -152,6 +152,8 @@ windowless     = "activate"  # "activate" (like ⌘⇥) or "reopen" (like a Dock
 jump_labels    = true        # letter chips on overlay rows; typing one switches
 hold_to_switch = true        # hold the overlay chord, release to switch (like ⌘⇥)
 layout         = "columns"   # "columns", "list" or "strip"
+single_group_name = true     # false: no group name when only one group is shown
+mode_badge     = true        # false: no NORMAL badge (other modes keep theirs)
 ```
 
 - `groups` must come before `[keys]`. It can span several lines (`groups = [` … `]`, with
@@ -181,7 +183,11 @@ layout         = "columns"   # "columns", "list" or "strip"
   them and letters keep their other meanings. `hold_to_switch` turns on
   [hold-and-release](#overlay-keys): open the overlay with its chord held (starting on the
   previous window), then release the modifiers to switch; `false` opens it on the focused window
-  and keeps it open on release. `layout` picks the
+  and keeps it open on release. `single_group_name = false` hides the group's name (its column,
+  section or cluster header) whenever only one group is shown — e.g. everything is in `other`.
+  `mode_badge = false` hides the NORMAL badge; FILTER, TAG, RENAME and HELP still show, since
+  keys mean something else there. With no badge and `key_hints = false`, the bottom line
+  disappears in normal mode, coming back only for a pending count or label prefix. `layout` picks the
   overlay's [layout](#the-overlay): `"columns"`, `"list"` or `"strip"`.
   A bad value (not `true`/`false`, or an unknown
   `overlay_screen`) or an unknown key is ignored, keeps the default, and adds a warning such as
@@ -220,6 +226,8 @@ It has two tabs.
 
 - **Launch at login.** See [Launch at login](#launch-at-login).
 - **Show switch popup** (`switch_popup`) and **Show key hints** (`key_hints`).
+- **Show the group name when only one group is shown** (`single_group_name`) and **Show the
+  NORMAL mode badge** (`mode_badge`).
 - **Show jump labels** (`jump_labels`).
 - **Hold ⌥ to switch on release** (`hold_to_switch`). The label names the modifiers of your
   overlay chord. If the chord has no ⌘, ⌥ or ⌃, the toggle is disabled with a note saying so.

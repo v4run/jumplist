@@ -38,10 +38,15 @@ public struct UISettings: Equatable, Sendable {
   public var layout: OverlayLayout
   public var jumpLabels: Bool
   public var holdToSwitch: Bool
+  /// `single_group_name`: false hides the group name when only one group is shown.
+  public var singleGroupName: Bool
+  /// `mode_badge`: false hides the NORMAL badge (other modes keep theirs).
+  public var modeBadge: Bool
 
   public init(
     switchPopup: Bool, keyHints: Bool, overlayScreen: OverlayScreen, windowless: WindowlessAction = .activate,
-    layout: OverlayLayout = .columns, jumpLabels: Bool = true, holdToSwitch: Bool = true
+    layout: OverlayLayout = .columns, jumpLabels: Bool = true, holdToSwitch: Bool = true,
+    singleGroupName: Bool = true, modeBadge: Bool = true
   ) {
     self.switchPopup = switchPopup
     self.keyHints = keyHints
@@ -50,6 +55,8 @@ public struct UISettings: Equatable, Sendable {
     self.layout = layout
     self.jumpLabels = jumpLabels
     self.holdToSwitch = holdToSwitch
+    self.singleGroupName = singleGroupName
+    self.modeBadge = modeBadge
   }
 
   public static let defaults = UISettings(switchPopup: true, keyHints: true, overlayScreen: .focused)
@@ -305,7 +312,7 @@ public func parseConfig(_ text: String) -> (config: Config, warnings: [String]) 
       }
     case "ui":
       switch key {
-      case "switch_popup", "key_hints", "jump_labels", "hold_to_switch":
+      case "switch_popup", "key_hints", "jump_labels", "hold_to_switch", "single_group_name", "mode_badge":
         guard value == "true" || value == "false" else {
           warnings.append("line \(lineNo): \(key) must be true or false")
           continue
@@ -315,6 +322,8 @@ public func parseConfig(_ text: String) -> (config: Config, warnings: [String]) 
         case "switch_popup": config.ui.switchPopup = flag
         case "key_hints": config.ui.keyHints = flag
         case "jump_labels": config.ui.jumpLabels = flag
+        case "single_group_name": config.ui.singleGroupName = flag
+        case "mode_badge": config.ui.modeBadge = flag
         default: config.ui.holdToSwitch = flag
         }
       case "layout":

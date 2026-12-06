@@ -165,6 +165,20 @@ enum Snapshot {
     panel.appearance = NSAppearance(named: .aqua)
     shot(stripNarrow, [], "strip-narrow-light")
     panel.appearance = nil
+    // single_group_name = false, mode_badge = false: no header, no bottom line.
+    panel.singleGroupName = false
+    panel.showModeBadge = false
+    shot(stripNarrow, [], "strip-bare")
+    panel.layout = .columns
+    shot(stripNarrow, [], "columns-bare")
+    panel.layout = .list
+    shot(stripNarrow, [], "list-bare")
+    panel.layout = .strip
+    var counting = stripNarrow
+    _ = counting.handle(.char("3"))
+    shot(counting, [], "strip-bare-count")
+    panel.singleGroupName = true
+    panel.showModeBadge = true
     var stripHelp = stripNarrow
     _ = stripHelp.handle(.char("?"))
     shot(stripHelp, [], "strip-help")

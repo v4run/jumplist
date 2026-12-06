@@ -37,7 +37,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     model = SettingsModel(config: config, write: write, openConfig: openConfig)
     self.setPaused = setPaused
     window = SettingsNSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 520, height: 580),
+      contentRect: NSRect(x: 0, y: 0, width: 520, height: 680),
       styleMask: [.titled, .closable], backing: .buffered, defer: false)
     super.init()
     window.title = "Jumplist Settings"

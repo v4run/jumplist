@@ -229,3 +229,11 @@ import Testing
   clash[.last] = KeyChord(keyCode: digitKeyCodes1to9[0], modifiers: [.ctrl])
   #expect(armedGroupJump([.ctrl], keys: clash) == nil)  // an action clash outranks the warning
 }
+@Test func lonelyGroupNameAndModeBadgeFlags() {
+  #expect(UISettings.defaults.singleGroupName == true); #expect(UISettings.defaults.modeBadge == true)
+  let r = parseConfig("[ui]\nsingle_group_name = false\nmode_badge = false\n")
+  #expect(r.warnings.isEmpty)
+  #expect(r.config.ui.singleGroupName == false); #expect(r.config.ui.modeBadge == false)
+  let bad = parseConfig("[ui]\nmode_badge = no\n")
+  #expect(bad.warnings == ["line 2: mode_badge must be true or false"]); #expect(bad.config.ui.modeBadge == true)
+}

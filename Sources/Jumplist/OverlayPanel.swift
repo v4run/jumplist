@@ -45,6 +45,10 @@ final class OverlayPanel {
   }
   /// `[ui] key_hints`: false drops the hint line and first-run banner (and their height reserve).
   var showHints = true
+  /// `[ui] single_group_name`: false hides the group header when only one group is shown.
+  var singleGroupName = true
+  /// `[ui] mode_badge`: false hides the NORMAL badge.
+  var showModeBadge = true
 
   var isVisible: Bool { panel.isVisible }
 
@@ -123,6 +127,8 @@ final class OverlayPanel {
     let n = CGFloat(max(columns.count, 1))
     let maxContent = (visible.width * 0.9).rounded(.down) - 2 * OverlayMetrics.panelPadding
     model.layout = layout
+    model.hideGroupHeaders = !singleGroupName && columns.count == 1
+    model.showModeBadge = showModeBadge
     model.listWindow = nil
     model.stripWindow = nil
     let spacing = OverlayMetrics.columnSpacing * (n - 1)
@@ -202,10 +208,11 @@ final class OverlayPanel {
   /// List entries shown: a window around the selection (its section header too, on a section's
   /// first item) moved minimally; room is kept for "n more" lines and a pinned header.
   private func listWindow(_ columns: [Column], state: OverlayState, maxList: CGFloat) -> SliceWindow {
-    let entries = ListEntry.entries(columns)
+    let headers = !model.hideGroupHeaders
+    let entries = ListEntry.entries(columns, headers: headers)
     var keep: Range<Int>?
     if let i = entries.firstIndex(of: .item(state.col, state.row)) {
-      keep = (state.row == 0 ? i - 1 : i)..<(i + 1)
+      keep = (state.row == 0 && headers ? i - 1 : i)..<(i + 1)
     }
     let reserve = 2 * OverlayMetrics.moreHeight + LayoutMetrics.listHeaderHeight
     let window = SliceWindow.fitting(

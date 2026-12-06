@@ -172,6 +172,8 @@ final class Controller {
     if !ui.switchPopup { hud.hide() }
     hud.showLabels = ui.jumpLabels
     panel.showHints = ui.keyHints
+    panel.singleGroupName = ui.singleGroupName
+    panel.showModeBadge = ui.modeBadge
     panel.layout = ui.layout
     refreshOverlay()
   }

@@ -73,6 +73,8 @@ final class SettingsModel {
 
   func setSwitchPopup(_ on: Bool) { save("ui", [("switch_popup", on ? "true" : "false")]) }
   func setKeyHints(_ on: Bool) { save("ui", [("key_hints", on ? "true" : "false")]) }
+  func setSingleGroupName(_ on: Bool) { save("ui", [("single_group_name", on ? "true" : "false")]) }
+  func setModeBadge(_ on: Bool) { save("ui", [("mode_badge", on ? "true" : "false")]) }
   func setJumpLabels(_ on: Bool) { save("ui", [("jump_labels", on ? "true" : "false")]) }
   func setHoldToSwitch(_ on: Bool) { save("ui", [("hold_to_switch", on ? "true" : "false")]) }
 
@@ -253,7 +255,7 @@ struct SettingsView: View {
       }
     }
     .padding(12)
-    .frame(width: 520, height: 580)
+    .frame(width: 520, height: 680)
   }
 
   /// Classic in-content tabs where available (macOS 15+): the default style on newer systems
@@ -302,6 +304,12 @@ private struct GeneralSettings: View {
         Toggle(
           "Show key hints",
           isOn: Binding(get: { model.config.ui.keyHints }, set: { model.setKeyHints($0) }))
+        Toggle(
+          "Show the group name when only one group is shown",
+          isOn: Binding(get: { model.config.ui.singleGroupName }, set: { model.setSingleGroupName($0) }))
+        Toggle(
+          "Show the NORMAL mode badge",
+          isOn: Binding(get: { model.config.ui.modeBadge }, set: { model.setModeBadge($0) }))
         Toggle(
           "Show jump labels",
           isOn: Binding(get: { model.config.ui.jumpLabels }, set: { model.setJumpLabels($0) }))

@@ -76,8 +76,10 @@ enum ListEntry: Hashable {
   case header(Int)
   case item(Int, Int)
 
-  static func entries(_ columns: [Column]) -> [ListEntry] {
-    columns.indices.flatMap { c in [ListEntry.header(c)] + columns[c].items.indices.map { .item(c, $0) } }
+  static func entries(_ columns: [Column], headers: Bool = true) -> [ListEntry] {
+    columns.indices.flatMap { c in
+      (headers ? [ListEntry.header(c)] : []) + columns[c].items.indices.map { .item(c, $0) }
+    }
   }
 
   var height: CGFloat {
@@ -108,7 +110,7 @@ struct ListLayout: View {
   var body: some View {
     let state = model.state
     let columns = state.visibleColumns
-    let entries = ListEntry.entries(columns)
+    let entries = ListEntry.entries(columns, headers: !model.hideGroupHeaders)
     let window = model.listWindow ?? .all(entries.count)
     let range = window.range.clamped(to: entries.indices)
     let selectedKey = state.selectedKey
@@ -118,7 +120,7 @@ struct ListLayout: View {
     VStack(alignment: .leading, spacing: 0) {
       if above > 0 { more("▴ \(above) more") }
       // Scrolled into a section: its header stays on top.
-      if let first = range.first, case .item(let c, _) = entries[first] {
+      if !model.hideGroupHeaders, let first = range.first, case .item(let c, _) = entries[first] {
         header(columns[c], isCurrent: c == state.col)
       }
       ForEach(entries[range], id: \.self) { entry in
@@ -193,10 +195,11 @@ struct StripLayout: View {
           if i > 0 {
             Rectangle()
               .fill(Color.primary.opacity(0.12))
-              .frame(width: 1, height: LayoutMetrics.stripHeaderHeight + 6 + LayoutMetrics.stripCellHeight(chips: chips))
+              .frame(width: 1, height: (model.hideGroupHeaders ? 0 : LayoutMetrics.stripHeaderHeight + 6) + LayoutMetrics.stripCellHeight(chips: chips))
           }
           cluster(
-            columns[c], index: c, rows: shown.filter { $0.col == c }.map(\.row), state: state, chips: chips)
+            columns[c], index: c, rows: shown.filter { $0.col == c }.map(\.row), state: state, chips: chips,
+            header: !model.hideGroupHeaders)
         }
       }
       moreLabel(positions.count - range.upperBound, leading: false)
@@ -206,10 +209,12 @@ struct StripLayout: View {
     .overlay(alignment: .bottom) { caption(state.selectedKey, columns) }
   }
 
-  private func cluster(_ column: Column, index: Int, rows: [Int], state: OverlayState, chips: Bool) -> some View {
+  private func cluster(
+    _ column: Column, index: Int, rows: [Int], state: OverlayState, chips: Bool, header: Bool
+  ) -> some View {
     let isCurrent = index == state.col
     return VStack(spacing: 6) {
-      HStack(spacing: 5) {
+      if header { HStack(spacing: 5) {
         if let n = column.number {
           Text("\(n)")
             .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -221,7 +226,7 @@ struct StripLayout: View {
           .foregroundStyle(isCurrent && !column.isOther ? AnyShapeStyle(Color.accentText) : AnyShapeStyle(.secondary))
           .lineLimit(1)
       }
-      .frame(height: LayoutMetrics.stripHeaderHeight)
+      .frame(height: LayoutMetrics.stripHeaderHeight) }
       HStack(spacing: LayoutMetrics.stripCellSpacing) {
         ForEach(rows, id: \.self) { r in
           let item = column.items[r]
