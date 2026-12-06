@@ -1,8 +1,22 @@
 import Foundation
 
 public enum HudMessage: Equatable, Sendable {
-    case target(group: String, position: Int, total: Int, title: String, subtitle: String?)
+    case strip(HudStrip)
     case noTarget(String)
+}
+
+/// The switch popup's strip: a window of at most 9 items of the target's group, in stable order.
+public struct HudStrip: Equatable, Sendable {
+    public var group: String
+    public var number: Int?
+    public var items: [Item]
+    public var selected: Int
+    public var hiddenBefore: Int
+    public var hiddenAfter: Int
+    public init(group: String, number: Int?, items: [Item], selected: Int, hiddenBefore: Int, hiddenAfter: Int) {
+        self.group = group; self.number = number; self.items = items; self.selected = selected
+        self.hiddenBefore = hiddenBefore; self.hiddenAfter = hiddenAfter
+    }
 }
 
 /// Shown when the switch target turned out to be gone.
@@ -26,7 +40,10 @@ public func hudMessage(action: HotkeyAction, from: WindowKey?, target: WindowKey
     if target == from, action != .last { return none() }
     guard let col = columns.first(where: { $0.items.contains { $0.key == target } }),
           let i = col.items.firstIndex(where: { $0.key == target }) else { return none() }
-    let item = col.items[i]
-    return .target(group: col.isOther ? otherGroupName : col.name, position: i + 1,
-                   total: col.items.count, title: item.title, subtitle: item.subtitle)
+    let n = col.items.count, size = 9
+    let start = n <= size ? 0 : min(max(i - size / 2, 0), n - size)
+    let end = min(start + size, n)
+    return .strip(HudStrip(group: col.isOther ? otherGroupName : col.name, number: col.number,
+                           items: Array(col.items[start..<end]), selected: i - start,
+                           hiddenBefore: start, hiddenAfter: n - end))
 }

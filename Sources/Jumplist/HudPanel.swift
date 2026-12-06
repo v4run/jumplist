@@ -34,7 +34,11 @@ private struct HudView: View {
 
   @ViewBuilder private var content: some View {
     switch model.message {
-    case let .target(group, position, total, title, subtitle):
+    case let .strip(strip):
+      let item = strip.items[strip.selected]
+      let group = strip.group, title = item.title, subtitle = item.subtitle
+      let position = strip.hiddenBefore + strip.selected + 1
+      let total = strip.hiddenBefore + strip.items.count + strip.hiddenAfter
       HStack(spacing: 8) {
         Text(group).foregroundStyle(hudAccentLight)
         Text("·").foregroundStyle(Color.white.opacity(0.35))

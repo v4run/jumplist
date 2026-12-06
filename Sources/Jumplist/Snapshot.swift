@@ -119,7 +119,10 @@ enum Snapshot {
         print("snapshot: wrote \(url.path) (\(rep.pixelsWide)x\(rep.pixelsHigh))")
       }
     }
-    hudShot(.target(group: "web", position: 2, total: 3, title: "Chrome", subtitle: "staging"), "hud")
+    let stripItems = [Item(key: WindowKey(pid: 1, windowID: 1), title: "Chrome", subtitle: "docs"),
+                      Item(key: WindowKey(pid: 1, windowID: 2), title: "Chrome", subtitle: "staging"),
+                      Item(key: WindowKey(pid: 1, windowID: 3), title: "Safari")]
+    hudShot(.strip(HudStrip(group: "web", number: 1, items: stripItems, selected: 1, hiddenBefore: 0, hiddenAfter: 0)), "hud")
     hudShot(.noTarget("No other window in web"), "hud-none")
     hud.hide()
     exit(0)
