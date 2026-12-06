@@ -621,7 +621,14 @@ final class Controller {
       }
       regrouped(key)
     case .reorder(let key, let delta):
-      if present.contains(key) { store.reorder(key, delta: delta) }
+      let other = columns().first(where: \.isOther)?.items.map(\.key) ?? []
+      if present.contains(key) { store.reorder(key, delta: delta, other: other) }
+    case .moveAlong(let key, let delta):
+      if present.contains(key) { store.moveAlong(key, delta: delta, columns: columns()) }
+      regrouped(key)
+    case .moveToNeighbourStart(let key, let delta):
+      if present.contains(key) { store.moveToNeighbourStart(key, delta: delta, columns: columns()) }
+      regrouped(key)
     case .renameGroup(let from, let to):
       if store.renameGroup(from, to: to) {
         history.renameGroup(from: from, to: to.trimmingCharacters(in: .whitespacesAndNewlines))

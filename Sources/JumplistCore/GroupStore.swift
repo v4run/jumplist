@@ -91,6 +91,9 @@ public struct GroupStore: Equatable, Sendable {
     public private(set) var groupNames: [String]
     private var members: [String: [WindowKey]] = [:]
     private var aliases: [WindowKey: String] = [:]
+    /// Manual order of `other`, set once a window there is moved. Untagged windows not in it
+    /// (new ones, or untagged with `x`) follow it, by launch time; empty means launch order.
+    private var otherOrder: [WindowKey] = []
 
     public init(groupNames: [String]) {
         self.groupNames = []
@@ -198,6 +201,7 @@ public struct GroupStore: Equatable, Sendable {
         // Re-tagging into the current group only edits the alias; the position is kept.
         if self.group(of: key) != target {
             removeMembership(key)
+            otherOrder.removeAll { $0 == key }
             members[target, default: []].append(key)
         }
         let a = alias?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -225,13 +229,67 @@ public struct GroupStore: Equatable, Sendable {
         }
     }
 
-    public mutating func reorder(_ key: WindowKey, delta: Int) {
-        guard let g = group(of: key), var list = members[g], let i = list.firstIndex(of: key) else { return }
+    /// Moves `key` within its group, or within `other` given the order `other` is shown in.
+    public mutating func reorder(_ key: WindowKey, delta: Int, other shownOther: [WindowKey] = []) {
+        guard let g = group(of: key) else {
+            var list = shownOther
+            guard let i = list.firstIndex(of: key) else { return }
+            let j = min(max(i + delta, 0), list.count - 1)
+            if i == j { return }
+            list.remove(at: i)
+            list.insert(key, at: j)
+            otherOrder = list
+            return
+        }
+        guard var list = members[g], let i = list.firstIndex(of: key) else { return }
         let j = min(max(i + delta, 0), list.count - 1)
         if i == j { return }
         list.remove(at: i)
         list.insert(key, at: j)
         members[g] = list
+    }
+
+    /// One step along the flat order of the shown `columns` (list and strip): within its column a
+    /// reorder; off an edge into the neighbouring column — at its start going forward, its end
+    /// going back. Forward past the last group with no `other` shown untags it. Keeps the alias
+    /// between groups (into `other` drops it, like `x`).
+    public mutating func moveAlong(_ key: WindowKey, delta: Int, columns: [Column]) {
+        guard let c = columns.firstIndex(where: { $0.items.contains { $0.key == key } }),
+              let r = columns[c].items.firstIndex(where: { $0.key == key }) else { return }
+        let shown = columns[c].items.map(\.key)
+        if shown.indices.contains(r + delta) {
+            reorder(key, delta: delta, other: columns[c].isOther ? shown : [])
+        } else {
+            moveToNeighbour(key, from: c, delta: delta, columns: columns, atStart: delta > 0)
+        }
+    }
+
+    /// Moves `key` to the start of the previous/next shown column (list `H`/`L`, strip `J`/`K`).
+    public mutating func moveToNeighbourStart(_ key: WindowKey, delta: Int, columns: [Column]) {
+        guard let c = columns.firstIndex(where: { $0.items.contains { $0.key == key } }) else { return }
+        moveToNeighbour(key, from: c, delta: delta, columns: columns, atStart: true)
+    }
+
+    private mutating func moveToNeighbour(_ key: WindowKey, from c: Int, delta: Int, columns: [Column], atStart: Bool) {
+        let n = c + delta
+        if columns.indices.contains(n) {
+            let target = columns[n]
+            let shown = target.items.map(\.key)
+            if target.isOther {
+                untag(key)
+                otherOrder = atStart ? [key] + shown : shown + [key]
+            } else {
+                tag(key, into: target.name, alias: aliases[key])
+                if atStart, var list = members[target.name] {
+                    list.removeAll { $0 == key }
+                    list.insert(key, at: 0)
+                    members[target.name] = list
+                }
+            }
+        } else if delta > 0, !columns[c].isOther {
+            untag(key)  // no `other` shown: it becomes all of it
+            otherOrder = [key]
+        }
     }
 
     /// Drops everything not in `present`. Same as `prune(keeping: present, alive: Set(present))`.
@@ -262,6 +320,8 @@ public struct GroupStore: Equatable, Sendable {
             members[name]?.removeAll { !keep.contains($0) }
         }
         aliases = aliases.filter { keep.contains($0.key) }
+        // Not kept for merely-alive windows: an unlisted one rejoins `other` at the end.
+        otherOrder.removeAll { !presentSet.contains($0) }
     }
 
     public func columns(for instances: [Instance]) -> [Column] {
@@ -306,7 +366,15 @@ public struct GroupStore: Equatable, Sendable {
             tagged.formUnion(members[name] ?? [])
             if !items.isEmpty { cols.append(Column(name: name, isOther: false, items: items, number: index + 1)) }
         }
-        let others = instances.filter { !tagged.contains($0.key) }.sorted(by: before).map(item)
+        let manual = Dictionary(otherOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        let others = instances.filter { !tagged.contains($0.key) }.sorted { a, b in
+            switch (manual[a.key], manual[b.key]) {
+            case let (x?, y?): return x < y
+            case (.some, nil): return true
+            case (nil, .some): return false
+            default: return before(a, b)
+            }
+        }.map(item)
         if !others.isEmpty { cols.append(Column(name: otherGroupName, isOther: true, items: others)) }
         return cols
     }

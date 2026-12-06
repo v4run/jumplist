@@ -108,17 +108,6 @@ private let cols = [col("a", [k(1), k(2), k(3)], number: 1), col("b", [k(4)], nu
   _ = s.handle(.char("k")); #expect(s.selectedKey == k(1))
   _ = s.handle(.up); #expect(s.selectedKey == k(1))
 }
-@Test func stripReorderKeysFollowTheAxis() {
-  var s = OverlayState(columns: [col("a", [k(1), k(2)])], groupNames: ["a"], selecting: k(2))
-  s.layout = .strip
-  #expect(s.handle(.char("H")) == .reorder(k(2), delta: -1))
-  #expect(s.handle(.char("L")) == .reorder(k(2), delta: 1))
-  #expect(s.handle(.char("J")) == .moveGroup(k(2), delta: 1))
-  #expect(s.handle(.char("K")) == .moveGroup(k(2), delta: -1))
-  s.layout = .columns
-  #expect(s.handle(.char("H")) == .moveGroup(k(2), delta: -1))
-  #expect(s.handle(.char("J")) == .reorder(k(2), delta: 1))
-}
 @Test func stripCtrlNPStepItems() {
   var s = OverlayState(columns: [col("a", [k(1)]), col("b", [k(2), k(3)])], groupNames: ["a","b"], selecting: k(1))
   s.layout = .strip

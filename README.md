@@ -68,7 +68,8 @@ bottom line. Switching layout applies at once, even to an open overlay.
   selection with `▴ n more` / `n more ▾`, and keeps the current section's header on top. Keys
   differ in one way: `j`/`k` (↓/↑, ⌃N/⌃P, with counts) move through every item and **cross
   section boundaries** (no wrap at the ends), and `h`/`l` (←/→) go to the **first item** of the
-  previous/next section.
+  previous/next section. Likewise `J`/`K` move a window one step, crossing sections, and `H`/`L`
+  move it to the start of the previous/next section.
 - **`strip`**: like ⌘⇥ — groups as horizontal clusters of 96 pt app icons (one per window) with
   their labels under them, a small `1 API` header over each and thin dividers between. The
   selected icon sits on a grey tile, a dot under an icon marks the focused window, and a small
@@ -77,8 +78,8 @@ bottom line. Switching layout applies at once, even to an open overlay.
   `n more ▸` (icons never shrink). Keys follow the strip's axes: `h`/`l` (←/→, ⌃N/⌃P, with
   counts) step through windows and **cross into the neighbouring cluster** (no wrap at the
   ends); `j`/`k` (↓/↑) go to the **first window** of the next/previous cluster (nothing at the
-  last/first); `H`/`L` move the window left/right in its group and `J`/`K` move it to the
-  next/previous group. Help (`?`) and the key hint show these. Filter, tag and rename prompts
+  last/first); `H`/`L` move the window one step left/right, crossing into the neighbouring
+  cluster, and `J`/`K` move it to the start of the next/previous cluster. Help (`?`) and the key hint show these. Filter, tag and rename prompts
   appear in the bottom line.
 
 When nothing is grouped, a hint says to press `t` to tag the window (`key_hints = false` hides it).
@@ -327,8 +328,8 @@ switches on release: tap ⌥⇥, carry on with the keys below, and press Enter.
 
 | Keys | Action |
 | --- | --- |
-| `j` / `k`, ↓ / ↑, ⌃N / ⌃P, ⌃J / ⌃K | Down / up in the column (accepts a count, e.g. `3j`); in the list layout, across sections |
-| `h` / `l`, ← / → | Previous / next column (accepts a count); in the list layout, the section's first item |
+| `j` / `k`, ↓ / ↑, ⌃N / ⌃P, ⌃J / ⌃K | Down / up in the column (accepts a count, e.g. `3j`); in the list layout, across sections; in the strip, next / previous group (⌃N / ⌃P: next / previous item) |
+| `h` / `l`, ← / → | Previous / next column (accepts a count); in the list layout, the section's first item; in the strip, previous / next item across groups |
 | ⇥ / ⇧⇥, ⌥⇥ / ⌥⇧⇥ | Next / previous item across columns (wraps) |
 | `gg` / `G` / `{n}G` | First / last / nth item in the column |
 | `0` / `$` | First / last column |
@@ -341,13 +342,19 @@ switches on release: tap ⌥⇥, carry on with the keys below, and press Enter.
 | `/` | Filter mode |
 | `t` | Tag mode |
 | `x` | Untag (move to `other`) |
-| `H` / `L` | Move the item to the previous / next group (hidden groups are skipped, as with `<` / `>`), or to `other` past the last visible one |
-| `J` / `K` | Move the item down / up within its group |
+| `H` / `L` | Columns: move the item to the previous / next group (hidden groups are skipped, as with `<` / `>`), or to `other` past the last visible one. List: to the start of the previous / next group. Strip: one step left / right, crossing into the neighbouring group |
+| `J` / `K` | Columns: move the item down / up within its group (in `other` too). List: one step down / up, crossing into the neighbouring group. Strip: to the start of the next / previous group |
 | `R` | Rename the current group (on a named group's column) |
 | `<` / `>` | Move the current group left / right: its column and number change, and hidden groups are skipped |
 | `D` | Delete the current group: its items go to `other` and lose their aliases |
 | `u` | Undo the last tag / move / group change (up to 50 steps) |
 | `?` | Help sheet |
+
+Shift plus a motion key moves the item the way the motion key moves the selection. Crossing
+groups, an item moving forward lands at the start of the next group and one moving back at the
+end of the previous one; forward past the last group it goes into `other`. `other` starts in
+launch order; once you move an item in it, it keeps your order (new windows join at the end).
+That order, like group memberships, lasts until Jumplist quits.
 
 `R`, `<`, `>` and `D` do nothing on the `other` column. Reordering and deleting rewrite the
 `groups` line in the config. Undo restores the groups, their order, memberships and aliases,

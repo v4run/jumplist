@@ -8,6 +8,10 @@ public enum OverlayEffect: Equatable, Sendable {
     case untag(WindowKey)
     case moveGroup(WindowKey, delta: Int)
     case reorder(WindowKey, delta: Int)
+    /// List/strip: one step along the flat order, crossing into the neighbouring group.
+    case moveAlong(WindowKey, delta: Int)
+    /// List/strip: to the start of the previous/next shown group (or `other`).
+    case moveToNeighbourStart(WindowKey, delta: Int)
     case renameGroup(from: String, to: String)
     /// Moves a group's position in `groupNames` (its column and number).
     case shiftGroup(String, delta: Int)
@@ -246,11 +250,17 @@ public struct OverlayState: Equatable, Sendable {
             case "$": moveColumn(to: visibleColumns.count - 1, row: 0)
             case "x": return selectedKey.map { .untag($0) }
             case "L", "H", "J", "K":
+                // Shift + a motion key moves the window the way the motion key moves the selection.
                 guard let key = selectedKey else { return nil }
                 let delta = ch == "L" || ch == "J" ? 1 : -1
-                // Across groups is horizontal in columns, vertical in the strip.
-                let acrossGroups = (ch == "L" || ch == "H") != (layout == .strip)
-                return acrossGroups ? .moveGroup(key, delta: delta) : .reorder(key, delta: delta)
+                let vertical = ch == "J" || ch == "K"
+                switch layout {
+                case .columns: return vertical ? .reorder(key, delta: delta) : .moveGroup(key, delta: delta)
+                case .list:
+                    return vertical ? .moveAlong(key, delta: delta) : .moveToNeighbourStart(key, delta: delta)
+                case .strip:
+                    return vertical ? .moveToNeighbourStart(key, delta: delta) : .moveAlong(key, delta: delta)
+                }
             case "/": mode = .filter(query: "")
             case "t": beginTag()
             case "R": beginRename()

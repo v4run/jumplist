@@ -341,7 +341,7 @@ private struct ModeLine: View {
           hintText(
             (state.selectedKey.map { $0.windowID == nil } ?? false ? "⇧⏎ open window · " : "")
               + (state.jumpLabels ? "a–p jump · " : "")
-              + "⏎ switch · esc close · / filter · t tag · x untag · " + (state.layout == .strip ? "J K" : "H L") + " move · ? help")
+              + "⏎ switch · esc close · / filter · t tag · x untag · " + (state.layout == .list ? "J K" : "H L") + " move · ? help")
         }
       }
     case .filter(let query):
@@ -490,9 +490,16 @@ private struct HelpSheet: View {
     ("?", "this help"),
   ]
   var groups: [Entry] {
-    let moves: [Entry] = layout == .strip
-      ? [("J  K", "move window to next / previous group"), ("H  L", "move window left / right in its group")]
-      : [("H  L", "move window to previous / next group"), ("J  K", "move window down / up in its group")]
+    // Shift + a motion key moves the window the way the motion key moves the selection.
+    let moves: [Entry]
+    switch layout {
+    case .columns:
+      moves = [("H  L", "move window to previous / next group"), ("J  K", "move window down / up in its group")]
+    case .list:
+      moves = [("J  K", "move window down / up, across groups"), ("H  L", "move window to previous / next group's start")]
+    case .strip:
+      moves = [("H  L", "move window left / right, across groups"), ("J  K", "move window to next / previous group's start")]
+    }
     return [("t", "tag into a group (with alias)"), ("x", "untag (back to other)")] + moves + Self.groupsRest
   }
   static let groupsRest: [Entry] = [
