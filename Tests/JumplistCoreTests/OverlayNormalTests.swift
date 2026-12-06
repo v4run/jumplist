@@ -74,3 +74,17 @@ private let cols = [col("a", [k(1), k(2), k(3)], number: 1), col("b", [k(4)], nu
     st.refresh(columns: [col("g", [k(1, 10), k(1, 12)])], groupNames: ["g"])
     #expect(st.selectedKey == k(1, 12))
 }
+
+@Test func listNavigationCrossesSections() {
+  var s = OverlayState(columns: [col("a", [k(1), k(2)]), col("b", [k(3)])], groupNames: ["a","b"], selecting: k(2))
+  s.listNavigation = true
+  _ = s.handle(.char("j")); #expect(s.selectedKey == k(3))
+  _ = s.handle(.char("j")); #expect(s.selectedKey == k(3))   // no wrap
+  _ = s.handle(.char("k")); #expect(s.selectedKey == k(2))
+}
+@Test func listNavigationHLGoToSectionStart() {
+  var s = OverlayState(columns: [col("a", [k(1), k(2)]), col("b", [k(3), k(4)])], groupNames: ["a","b"], selecting: k(2))
+  s.listNavigation = true
+  _ = s.handle(.char("l")); #expect(s.selectedKey == k(3))
+  _ = s.handle(.char("j")); _ = s.handle(.char("h")); #expect(s.selectedKey == k(1))
+}

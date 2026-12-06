@@ -11,7 +11,9 @@ import SwiftUI
 /// look), `out-prefix.png` (pending `z` label prefix), the switch popup as `out-hud.png` ("other",
 /// "+n" both ends, long title, a missing label), `out-hud-strip.png` / `out-hud-strip-light.png`
 /// (forced dark / light), `out-hud-strip-nolabels.png`, `out-hud-strip-reduced.png` and
-/// `out-hud-none.png`, then exits. Unless named, shots follow the system appearance.
+/// `out-hud-none.png`, the list and strip layouts as `out-list.png` / `out-strip.png` (selection deep
+/// in "other": scrolled), `out-list-light.png` / `out-strip-light.png` (forced light, selection
+/// near the top), `out-strip-tag.png` (prompt in the footer), then exits. Unless named, shots follow the system appearance.
 @MainActor
 enum Snapshot {
   static func runIfRequested() {
@@ -127,6 +129,18 @@ enum Snapshot {
     shot(prefix, groups, "reduced")
     panel.forceReduceTransparency = false
     panel.appearance = nil
+    let top = OverlayState(columns: columns, groupNames: groups, selecting: key(1, 103), jumpLabels: true)
+    for layout in [OverlayLayout.list, .strip] {
+      panel.layout = layout
+      var listNormal = normal
+      listNormal.listNavigation = layout == .list
+      shot(listNormal, groups, layout.rawValue)
+      panel.appearance = NSAppearance(named: .aqua)
+      shot(top, groups, layout.rawValue + "-light")
+      panel.appearance = nil
+    }
+    shot(tag, groups, "strip-tag")
+    panel.layout = .columns
     panel.hide()
     let hud = HudPanel()
     func hudShot(_ message: HudMessage, _ suffix: String) {

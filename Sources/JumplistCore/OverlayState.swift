@@ -34,6 +34,9 @@ public struct OverlayState: Equatable, Sendable {
     var gPending = false
     public let jumpLabels: Bool
     public private(set) var labelPrefix: Character?
+    /// List layout: j/k (↓/↑, ⌃N/⌃P) step through items across sections without wrapping;
+    /// h/l (←/→) go to the first item of the previous/next section.
+    public var listNavigation = false
 
     public init(columns: [Column], groupNames: [String], selecting key: WindowKey?, jumpLabels: Bool = false) {
         self.columns = columns
@@ -119,6 +122,16 @@ public struct OverlayState: Equatable, Sendable {
         row = min(max(row + delta, 0), max(cols[col].items.count - 1, 0))
     }
 
+    /// Vertical motion: within the column, or across sections in list navigation.
+    private mutating func step(by delta: Int) {
+        if listNavigation { moveFlat(by: delta) } else { moveRow(by: delta) }
+    }
+
+    /// Horizontal motion: keeps the row, or lands on the section's first item in list navigation.
+    private mutating func stepColumn(by delta: Int) {
+        moveColumn(to: col + delta, row: listNavigation ? 0 : nil)
+    }
+
     private func labelledKey(_ label: String) -> WindowKey? {
         visibleColumns.lazy.flatMap(\.items).first { $0.label == label }?.key
     }
@@ -141,13 +154,13 @@ public struct OverlayState: Equatable, Sendable {
             reset(&self)
             return (hadCount || wasG || prefix != nil) ? nil : .close
         case .down, .ctrlN:
-            reset(&self); moveRow(by: n); return nil
+            reset(&self); step(by: n); return nil
         case .up, .ctrlP:
-            reset(&self); moveRow(by: -n); return nil
+            reset(&self); step(by: -n); return nil
         case .right:
-            reset(&self); moveColumn(to: col + n); return nil
+            reset(&self); stepColumn(by: n); return nil
         case .left:
-            reset(&self); moveColumn(to: col - n); return nil
+            reset(&self); stepColumn(by: -n); return nil
         case .tab:
             reset(&self); moveFlat(by: 1, wrap: true); return nil
         case .backtab:
@@ -190,10 +203,10 @@ public struct OverlayState: Equatable, Sendable {
             }
             reset(&self)
             switch ch {
-            case "j": moveRow(by: n)
-            case "k": moveRow(by: -n)
-            case "l": moveColumn(to: col + n)
-            case "h": moveColumn(to: col - n)
+            case "j": step(by: n)
+            case "k": step(by: -n)
+            case "l": stepColumn(by: n)
+            case "h": stepColumn(by: -n)
             case "g": gPending = true; count = hadCount ? n : nil
             case "G":
                 if hadCount { row = 0; moveRow(by: n - 1) } else { moveRow(by: Int.max / 2) }

@@ -18,6 +18,13 @@ final class OverlayModel {
   /// When the columns don't all fit in 90% of the screen width: the indices shown (the rest are
   /// summarised as "n more" at the edges).
   var columnWindow: Range<Int>?
+  /// `[ui] layout`: columns (one per group), one sectioned list, or a strip of icon clusters.
+  var layout: OverlayLayout = .columns
+  /// List layout: its width, and the entries shown when they don't all fit the height cap.
+  var listWidth: CGFloat = LayoutMetrics.listWidth
+  var listWindow: SliceWindow?
+  /// Strip layout: the icons shown when they don't all fit 90% of the screen width.
+  var stripWindow: SliceWindow?
   /// `[ui] key_hints`: false hides the bottom hint line in every mode and the first-run banner.
   var showHints = true
   /// Reduce Transparency: an opaque window background replaces the material.
@@ -103,6 +110,10 @@ struct OverlayView: View {
             .font(.system(size: 13))
             .foregroundStyle(.secondary)
             .frame(width: model.columnWidth, height: OverlayMetrics.rowHeight)
+        } else if model.layout == .list {
+          ListLayout(model: model)
+        } else if model.layout == .strip {
+          StripLayout(model: model)
         } else if let window = model.columnWindow?.clamped(to: columns.indices), !window.isEmpty {
           VStack(alignment: .leading, spacing: 4) {
             HStack {
@@ -125,10 +136,7 @@ struct OverlayView: View {
 
   /// Columns `window` (absolute indices), so `isCurrent` compares against `state.col`.
   private func columnStack(_ columns: [Column], _ state: OverlayState, window: Range<Int>) -> some View {
-    let chips: Bool = {
-      guard state.jumpLabels, case .normal = state.mode else { return false }
-      return true
-    }()
+    let chips = showsChips(state)
     return HStack(alignment: .top, spacing: OverlayMetrics.columnSpacing) {
       ForEach(Array(window), id: \.self) { index in
         let column = columns[index]
@@ -235,7 +243,8 @@ private struct ColumnView: View {
   }
 }
 
-private struct RowView: View {
+/// One window row (columns and list layouts).
+struct RowView: View {
   let item: Item
   let isSelected: Bool
   let isFocused: Bool
@@ -253,7 +262,7 @@ private struct RowView: View {
         .lineLimit(1)
         .truncationMode(.tail)
         .layoutPriority(-1)
-      ForEach(glyphs, id: \.self) { name in
+      ForEach(flagGlyphs(item), id: \.self) { name in
         Image(systemName: name)
           .font(.system(size: 10, weight: .medium))
           .foregroundStyle(isSelected ? AnyShapeStyle(Color.white.opacity(0.85)) : AnyShapeStyle(.secondary))
@@ -289,15 +298,6 @@ private struct RowView: View {
       )
   }
 
-  private var glyphs: [String] {
-    var out: [String] = []
-    if item.flags.contains(.minimized) { out.append("minus.circle") }
-    if item.flags.contains(.hidden) { out.append("eye.slash") }
-    if item.flags.contains(.windowless) { out.append("macwindow.badge.plus") }
-    if item.flags.contains(.unresolved) { out.append("questionmark.circle") }
-    return out
-  }
-
   /// `App · subtitle`, the subtitle in secondary colour.
   private var line: Text {
     let name = Text(item.title).fontWeight(.medium)
@@ -307,6 +307,16 @@ private struct RowView: View {
       .foregroundStyle(isSelected ? AnyShapeStyle(Color.white.opacity(0.8)) : AnyShapeStyle(.secondary))
     return Text("\(name)\(rest)")
   }
+}
+
+/// SF Symbols for an item's flags: minimized, hidden, windowless, unresolved.
+func flagGlyphs(_ item: Item) -> [String] {
+  var out: [String] = []
+  if item.flags.contains(.minimized) { out.append("minus.circle") }
+  if item.flags.contains(.hidden) { out.append("eye.slash") }
+  if item.flags.contains(.windowless) { out.append("macwindow.badge.plus") }
+  if item.flags.contains(.unresolved) { out.append("questionmark.circle") }
+  return out
 }
 
 private struct ModeLine: View {

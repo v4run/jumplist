@@ -56,6 +56,26 @@ When there are too many columns for the screen (they share 90% of its width), th
 a window of them around the current column, with `◂ n more` on the left and `n more ▸` on the
 right for the columns that are off to a side. Moving into a hidden column scrolls the window.
 
+**Layouts.** `[ui] layout` (or Settings › General › Overlay layout) picks one of three; every
+layout uses the same keys, modes, labels, filter, tag, help and hold-and-release, and keeps the
+bottom line. Switching layout applies at once, even to an open overlay.
+
+- **`columns`** (default): one column per group, as described above.
+- **`list`**: one list about 560 pt wide, groups stacked as sections headed `1 API` (number and
+  name; `OTHER` has no number). Rows look the same as in columns (chips, glyphs, focus bar). It
+  is as tall as it needs, up to 70% of the screen; past that it shows a window around the
+  selection with `▴ n more` / `n more ▾`, and keeps the current section's header on top. Keys
+  differ in one way: `j`/`k` (↓/↑, ⌃N/⌃P, with counts) move through every item and **cross
+  section boundaries** (no wrap at the ends), and `h`/`l` (←/→) go to the **first item** of the
+  previous/next section.
+- **`strip`**: groups as horizontal clusters of 44 pt app icons with their labels under them,
+  a small `1 API` header over each and thin dividers between. The selected icon sits on an
+  accent tile, a dot under an icon marks the focused window, and a small badge shows a glyph.
+  Only the selected window's `app — title` is shown, centred under the strip. Wider than 90% of
+  the screen, it shows the icons around the selection with `◂ n more` / `n more ▸`. Keys are as
+  in columns (`j`/`k` within the cluster, `h`/`l` between clusters). Filter, tag and rename
+  prompts appear in the bottom line.
+
 When nothing is grouped, a hint says to press `t` to tag the window (`key_hints = false` hides it).
 Press `?` for a help sheet that lists every key (any of `?`, Esc or `q` closes it).
 
@@ -123,6 +143,7 @@ overlay_screen = "focused"   # "focused" or "mouse"
 windowless     = "activate"  # "activate" (like ⌘⇥) or "reopen" (like a Dock click)
 jump_labels    = true        # letter chips on overlay rows; typing one switches
 hold_to_switch = true        # step with the overlay chord held, release to switch
+layout         = "columns"   # "columns", "list" or "strip"
 ```
 
 - `groups` must come before `[keys]`. It can span several lines (`groups = [` … `]`, with
@@ -141,7 +162,8 @@ hold_to_switch = true        # step with the overlay chord held, release to swit
   `jump_labels` shows the [jump labels](#the-overlay) and makes typing one switch; `false` hides
   them and letters keep their other meanings. `hold_to_switch` turns on
   [hold-and-release](#overlay-keys): step with the overlay chord while its modifiers stay held,
-  then release them to switch; `false` keeps the overlay open on release.
+  then release them to switch; `false` keeps the overlay open on release. `layout` picks the
+  overlay's [layout](#the-overlay): `"columns"`, `"list"` or `"strip"`.
   A bad value (not `true`/`false`, or an unknown
   `overlay_screen`) or an unknown key is ignored, keeps the default, and adds a warning such as
   `line 12: overlay_screen must be "focused" or "mouse"`. Changes apply right away, with no
@@ -182,6 +204,7 @@ It has two tabs.
 - **Show jump labels** (`jump_labels`).
 - **Hold ⌥ to switch on release** (`hold_to_switch`). The label names the modifiers of your
   overlay chord.
+- **Overlay layout** (`layout`): Columns, List or Strip.
 - **Overlay opens on** (`overlay_screen`): the screen of the focused window, or the screen with
   the mouse pointer.
 - **Selecting a windowless app** (`windowless`): brings it forward, or opens a window.
@@ -273,8 +296,8 @@ never switches on release.
 
 | Keys | Action |
 | --- | --- |
-| `j` / `k`, ↓ / ↑, ⌃N / ⌃P, ⌃J / ⌃K | Down / up in the column (accepts a count, e.g. `3j`) |
-| `h` / `l`, ← / → | Previous / next column (accepts a count) |
+| `j` / `k`, ↓ / ↑, ⌃N / ⌃P, ⌃J / ⌃K | Down / up in the column (accepts a count, e.g. `3j`); in the list layout, across sections |
+| `h` / `l`, ← / → | Previous / next column (accepts a count); in the list layout, the section's first item |
 | ⇥ / ⇧⇥, ⌥⇥ / ⌥⇧⇥ | Next / previous item across columns (wraps) |
 | `gg` / `G` / `{n}G` | First / last / nth item in the column |
 | `0` / `$` | First / last column |
@@ -354,7 +377,8 @@ shows under the toggle.
 - `JUMPLIST_CONFIG_PATH` uses a different config file. It is meant for testing, so you don't
   touch your real config.
 - `JUMPLIST_SNAPSHOT=/path/out.png` works in debug builds only. It renders the overlay with fake
-  data to `out.png`, `out-filter.png` and `out-tag.png`, then exits.
+  data to `out.png`, `out-filter.png`, `out-tag.png` and more (including `out-list.png`,
+  `out-strip.png` and their `-light` variants; see `Snapshot.swift`), then exits.
 - `JUMPLIST_SETTINGS_SNAPSHOT=/path/out.png` works in debug builds only. It renders the Settings
   window to `out.png` (General tab), `out-approval.png` (launch at login awaiting approval, with
   an error, plus the "Couldn't save" line) and `out-keys.png` (Keys tab with a conflict error and a recording field), then

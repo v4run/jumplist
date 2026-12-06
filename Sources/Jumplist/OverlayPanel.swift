@@ -34,6 +34,15 @@ final class OverlayPanel {
   /// The panel's top edge after the first render of a `show`: later renders keep it, so height
   /// changes grow or shrink the panel downward instead of re-centring it.
   private var anchoredTop: CGFloat?
+  /// List layout: first entry shown when they don't all fit; strip: first icon shown. Reset on `show`.
+  private var firstListEntry = 0
+  private var firstStripItem = 0
+  /// `[ui] layout`. Changing it while open re-renders in the new layout (`update`).
+  var layout: OverlayLayout = .columns {
+    didSet {
+      if layout != oldValue { resetScroll() }
+    }
+  }
   /// `[ui] key_hints`: false drops the hint line and first-run banner (and their height reserve).
   var showHints = true
 
@@ -75,8 +84,7 @@ final class OverlayPanel {
   ) {
     screen = screenForFrame(focusedFrame)
     model.focusedKey = focusedKey
-    firstColumn = 0
-    firstRows = [:]
+    resetScroll()
     anchoredTop = nil
     render(state, groupNames: groupNames)
     // A hidden app's windows stay off screen (e.g. after a hide fallback on closing Settings).
@@ -88,6 +96,13 @@ final class OverlayPanel {
   func update(_ state: OverlayState, groupNames: [String]) {
     guard isVisible else { return }
     render(state, groupNames: groupNames)
+  }
+
+  private func resetScroll() {
+    firstColumn = 0
+    firstRows = [:]
+    firstListEntry = 0
+    firstStripItem = 0
   }
 
   func hide() {
@@ -107,13 +122,16 @@ final class OverlayPanel {
     // shown around the current column.
     let n = CGFloat(max(columns.count, 1))
     let maxContent = (visible.width * 0.9).rounded(.down) - 2 * OverlayMetrics.panelPadding
+    model.layout = layout
+    model.listWindow = nil
+    model.stripWindow = nil
     let spacing = OverlayMetrics.columnSpacing * (n - 1)
     let width = min(max(((maxContent - spacing) / n).rounded(.down), OverlayMetrics.minColumnWidth),
                     OverlayMetrics.maxColumnWidth)
     model.columnWidth = width
     // Too many to fit: show the window of `fit` columns holding the current one, moved minimally
     // (computed here, so the first frame drawn is already in place and no scroll can lag).
-    if n * width + spacing > maxContent {
+    if layout == .columns, n * width + spacing > maxContent {
       let count = columns.count
       let fit = max(1, Int((maxContent + OverlayMetrics.columnSpacing) / (width + OverlayMetrics.columnSpacing)))
       let col = min(max(state.col, 0), count - 1)
@@ -126,7 +144,17 @@ final class OverlayPanel {
     }
     if model.columnWindow != nil { reserve += 26 }  // "n more" row
     let maxList = max(cap - reserve, 3 * OverlayMetrics.rowHeight)
-    model.rowWindows = rowWindows(columns, state: state, maxList: maxList)
+    switch layout {
+    case .columns:
+      model.rowWindows = rowWindows(columns, state: state, maxList: maxList)
+    case .list:
+      model.rowWindows = [:]
+      model.listWidth = min(LayoutMetrics.listWidth, maxContent)
+      model.listWindow = listWindow(columns, state: state, maxList: maxList)
+    case .strip:
+      model.rowWindows = [:]
+      model.stripWindow = stripWindow(columns, state: state, maxWidth: maxContent)
+    }
     model.showHints = showHints
     model.reduceTransparency = PanelMaterial.reduceTransparency
     #if DEBUG
@@ -169,6 +197,41 @@ final class OverlayPanel {
       out[column.name] = window
     }
     return out
+  }
+
+  /// List entries shown: a window around the selection (its section header too, on a section's
+  /// first item) moved minimally; room is kept for "n more" lines and a pinned header.
+  private func listWindow(_ columns: [Column], state: OverlayState, maxList: CGFloat) -> SliceWindow {
+    let entries = ListEntry.entries(columns)
+    var keep: Range<Int>?
+    if let i = entries.firstIndex(of: .item(state.col, state.row)) {
+      keep = (state.row == 0 ? i - 1 : i)..<(i + 1)
+    }
+    let reserve = 2 * OverlayMetrics.moreHeight + LayoutMetrics.listHeaderHeight
+    let window = SliceWindow.fitting(
+      sizes: entries.map(\.height), keep: keep, first: firstListEntry, budget: maxList, reserve: reserve)
+    firstListEntry = window.first
+    return window
+  }
+
+  /// Strip icons shown when they're wider than `maxWidth`: a window around the selection, moved
+  /// minimally. A cluster's first icon also pays for its divider and a too-wide header.
+  private func stripWindow(_ columns: [Column], state: OverlayState, maxWidth: CGFloat) -> SliceWindow {
+    let positions = stripPositions(columns)
+    let cell = LayoutMetrics.stripCellWidth + LayoutMetrics.stripCellSpacing
+    let sizes = positions.map { p -> CGFloat in
+      guard p.row == 0 else { return cell }
+      let header = CGFloat(columns[p.col].name.count + 2) * 8
+      let icons = CGFloat(columns[p.col].items.count) * cell
+      return cell + 2 * LayoutMetrics.stripClusterSpacing + 1
+        + max(0, max(header, LayoutMetrics.stripMinCluster) - icons)
+    }
+    let selected = positions.firstIndex { $0 == (state.col, state.row) }
+    let window = SliceWindow.fitting(
+      sizes: sizes, keep: selected.map { $0..<($0 + 1) }, first: firstStripItem, budget: maxWidth,
+      reserve: 2 * LayoutMetrics.stripMoreWidth)
+    firstStripItem = window.first
+    return window
   }
 
   var contentView: NSView? { panel.contentView }

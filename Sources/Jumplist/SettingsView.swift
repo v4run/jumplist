@@ -81,6 +81,7 @@ final class SettingsModel {
     return mods.isEmpty ? "the modifiers" : mods
   }
   func setOverlayScreen(_ s: OverlayScreen) { save("ui", [("overlay_screen", tomlStringValue(s.rawValue))]) }
+  func setLayout(_ l: OverlayLayout) { save("ui", [("layout", tomlStringValue(l.rawValue))]) }
   func setWindowless(_ w: WindowlessAction) { save("ui", [("windowless", tomlStringValue(w.rawValue))]) }
 
   /// Takes the app's current config. When the key bindings changed (e.g. an external edit),
@@ -169,7 +170,7 @@ struct SettingsView: View {
       }
     }
     .padding(12)
-    .frame(width: 520, height: 460)
+    .frame(width: 520, height: 580)
   }
 
   /// Classic in-content tabs where available (macOS 15+): the default style on newer systems
@@ -224,6 +225,15 @@ private struct GeneralSettings: View {
         Toggle(
           "Hold \(model.overlayModifiers) to switch on release",
           isOn: Binding(get: { model.config.ui.holdToSwitch }, set: { model.setHoldToSwitch($0) }))
+        Picker(
+          "Overlay layout",
+          selection: Binding(get: { model.config.ui.layout }, set: { model.setLayout($0) })
+        ) {
+          Text("Columns").tag(OverlayLayout.columns)
+          Text("List").tag(OverlayLayout.list)
+          Text("Strip").tag(OverlayLayout.strip)
+        }
+        .pickerStyle(.radioGroup)
         Picker(
           "Overlay opens on",
           selection: Binding(get: { model.config.ui.overlayScreen }, set: { model.setOverlayScreen($0) })

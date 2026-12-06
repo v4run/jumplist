@@ -163,6 +163,7 @@ final class Controller {
     if !ui.switchPopup { hud.hide() }
     hud.showLabels = ui.jumpLabels
     panel.showHints = ui.keyHints
+    panel.layout = ui.layout
     refreshOverlay()
   }
 
@@ -457,8 +458,9 @@ final class Controller {
     }
     hud.hide()
     let cols = columns()
-    let state = OverlayState(
+    var state = OverlayState(
       columns: cols, groupNames: store.groupNames, selecting: focusAnchor(cols), jumpLabels: ui.jumpLabels)
+    state.listNavigation = ui.layout == .list
     overlay = state
     tapState.withLock { s in
       // The tap claimed the keyboard (and set up the hold) for a chord press; any other way of
@@ -592,6 +594,7 @@ final class Controller {
   private func refreshOverlay() {
     guard var state = overlay else { return }
     state.refresh(columns: columns(), groupNames: store.groupNames)
+    state.listNavigation = ui.layout == .list  // a layout change applies to an open overlay
     overlay = state
     panel.update(state, groupNames: store.groupNames)
   }
