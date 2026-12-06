@@ -57,11 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   /// Normal icon, or a warning variant while Accessibility is missing or hotkeys are unavailable.
   private func updateIcon() {
     let degraded = !trusted || controller?.hotkeysAvailable == false
-    let image =
-      degraded
-      ? (NSImage(systemSymbolName: "rectangle.split.3x1.slash", accessibilityDescription: "Jumplist: hotkeys unavailable")
-        ?? NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Jumplist: hotkeys unavailable"))
-      : NSImage(systemSymbolName: "rectangle.split.3x1", accessibilityDescription: "Jumplist")
+    let image = MenuBarIcon.image(unavailable: degraded)
     statusItem?.button?.image = image
   }
 
