@@ -283,6 +283,16 @@ edit the file by hand, the window follows the edit.
 
 You can change these in Settings → Keys, or in `[keys]`. Hotkeys ignore auto-repeat. Each switch by a global hotkey shows a small HUD (below), unless `switch_popup` is off.
 
+**Replacing ⌘⇥.** Set `overlay = "cmd-tab"` (or record ⌘⇥ in Settings → Keys; it is the one
+⌘ system shortcut allowed, and only for the overlay). While Jumplist runs with its hotkeys live,
+it turns the system app switcher (⌘⇥ and ⌘⇧⇥) off, the way AltTab does, and Jumplist opens
+instead: hold ⌘, tap ⇥ to step, release to switch, like the original. ⌘` is left alone. The
+system switcher comes back when you bind another chord, while the Settings window is in front,
+when Jumplist quits (or is killed with SIGTERM/SIGINT), and at every launch until the hotkeys
+are live again. This uses a private macOS call: if a future macOS removes it, ⌘⇥ keeps showing
+the system switcher. If Jumplist crashes, the system switcher stays off until Jumplist starts
+again or you log out.
+
 ## Switch HUD
 
 After a global hotkey switches window, a small popup fades and scales in like the overlay
@@ -378,7 +388,8 @@ drop. Mouse actions work in normal mode only (no dragging while filtering), and 
 overlay with the mouse keeps it open when you then release a held ⌥. Dragging doesn't scroll
 past `n more` and can't create a group (use `t`).
 
-You can keep holding ⌥ after ⌥⇥. The keys still work, so ⌥J acts as `j`. ⌘-chords are ignored.
+You can keep holding ⌥ after ⌥⇥. The keys still work, so ⌥J acts as `j`. The same goes for ⌘
+when the overlay chord has ⌘ (⌘⇥): ⌘L acts as `l`. Otherwise ⌘-chords are ignored.
 
 **Filter mode** (`/`): typing fuzzy-matches app names, subtitles and group names in every column.
 The best match is selected.

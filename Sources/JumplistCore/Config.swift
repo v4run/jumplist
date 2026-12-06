@@ -460,12 +460,20 @@ public func updatingSetting(in text: String, section: String, key: String, value
 /// Key codes of the common ⌘ system shortcuts (C V X Z A S W Q T N F P O H M, Tab, Space, `,`).
 private let reservedCmdKeyCodes: Set<UInt16> = [8, 9, 7, 6, 0, 1, 13, 12, 17, 45, 3, 35, 31, 4, 46, 48, 49, 43]
 
+/// ⌘⇥, the system app switcher's shortcut.
+public let commandTab = KeyChord(keyCode: 48, modifiers: [.cmd])
+
+/// True when the overlay opens with ⌘⇥: the system switcher (⌘⇥, ⌘⇧⇥) must be off meanwhile.
+public func ownsCommandTab(_ keys: [HotkeyAction: KeyChord]) -> Bool { keys[.overlay] == commandTab }
+
 /// Why `chord` cannot be bound to `action`, or nil when it is fine.
 public func chordProblem(_ chord: KeyChord, for action: HotkeyAction, in keys: [HotkeyAction: KeyChord]) -> String? {
   if chord.modifiers.isDisjoint(with: [.cmd, .alt, .ctrl]) { return "Add ⌘, ⌥ or ⌃" }
   if let other = HotkeyAction.allCases.first(where: { $0 != action && keys[$0] == chord }) {
     return "Already used by \(other.title)"
   }
+  // ⌘⇥ may open the overlay: Jumplist then turns the system switcher off (`ownsCommandTab`).
+  if action == .overlay, chord == commandTab { return nil }
   if chord.modifiers == [.cmd] || chord.modifiers == [.cmd, .shift], reservedCmdKeyCodes.contains(chord.keyCode) {
     return "Reserved by macOS (\(displayString(chord)))"
   }

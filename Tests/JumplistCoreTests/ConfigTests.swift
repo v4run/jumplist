@@ -165,7 +165,7 @@ import Testing
   let x = KeyChord(keyCode: 7, modifiers: [.cmd])
   #expect(chordProblem(x, for: .overlay, in: [:]) == "Reserved by macOS (\(displayString(x)))")
   #expect(chordProblem(KeyChord(keyCode: 6, modifiers: [.cmd, .shift]), for: .overlay, in: [:])?.hasPrefix("Reserved by macOS") == true)
-  #expect(chordProblem(KeyChord(keyCode: 48, modifiers: [.cmd]), for: .overlay, in: [:])?.hasPrefix("Reserved") == true)
+  #expect(chordProblem(KeyChord(keyCode: 48, modifiers: [.cmd]), for: .last, in: [:])?.hasPrefix("Reserved") == true)
   #expect(chordProblem(KeyChord(keyCode: 43, modifiers: [.cmd]), for: .overlay, in: [:])?.hasPrefix("Reserved") == true)
   #expect(chordProblem(KeyChord(keyCode: 7, modifiers: [.cmd, .alt]), for: .overlay, in: [:]) == nil)
   #expect(chordProblem(KeyChord(keyCode: 38, modifiers: [.cmd]), for: .overlay, in: [:]) == nil)
@@ -236,4 +236,15 @@ import Testing
   #expect(r.config.ui.singleGroupName == false); #expect(r.config.ui.modeBadge == false)
   let bad = parseConfig("[ui]\nmode_badge = no\n")
   #expect(bad.warnings == ["line 2: mode_badge must be true or false"]); #expect(bad.config.ui.modeBadge == true)
+}
+
+// ⌘⇥ may be the overlay chord: Jumplist then replaces the system switcher.
+@Test func commandTabIsAllowedForTheOverlayOnly() {
+  #expect(chordProblem(commandTab, for: .overlay, in: [:]) == nil)
+  #expect(chordProblem(KeyChord(keyCode: 48, modifiers: [.cmd, .shift]), for: .overlay, in: [:])?.hasPrefix("Reserved") == true)
+  #expect(chordProblem(commandTab, for: .nextGroup, in: [:])?.hasPrefix("Reserved") == true)
+  var keys = Config.defaults.keys
+  #expect(!ownsCommandTab(keys))
+  keys[.overlay] = try! parseKeyChord("cmd-tab")
+  #expect(ownsCommandTab(keys))
 }

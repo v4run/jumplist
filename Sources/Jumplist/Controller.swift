@@ -21,6 +21,9 @@ struct TapState: Sendable {
   var hold = HoldToSwitch()
   /// `[ui] hold_to_switch`.
   var holdToSwitch = true
+  /// The overlay chord has ⌘ (e.g. ⌘⇥): while it is open, ⌘ is held like ⌥ after ⌥⇥, so ⌘L
+  /// reads as `l`. Otherwise ⌘-chords in the overlay are swallowed uninterpreted.
+  var cmdOverlay = false
   /// `[keys] group_jump`: these modifiers plus 1–9 jump straight to that group. nil = off.
   var groupJump: Set<Modifier>?
 }
@@ -78,7 +81,11 @@ final class Controller {
   private var tapRetryTimer: Timer?
   private var tapRetries = 0
   /// False while the event tap could not be created; global hotkeys do nothing then.
-  private(set) var hotkeysAvailable = false
+  private(set) var hotkeysAvailable = false {
+    didSet { updateSystemSwitcher() }
+  }
+  /// The overlay chord is ⌘⇥ (`ownsCommandTab`).
+  private var ownsCmdTab = false
   /// `[ui]` settings from the last applied config.
   private var ui = UISettings.defaults
   /// Why global hotkeys are paused; empty when they are live.
@@ -162,11 +169,14 @@ final class Controller {
     var map: [KeyChord: HotkeyAction] = [:]
     for (action, chord) in config.keys { map[chord] = action }
     let snapshot = map
+    ownsCmdTab = ownsCommandTab(config.keys)
+    let cmdOverlay = config.keys[.overlay]?.modifiers.contains(.cmd) ?? false
     let holdToSwitch = config.ui.holdToSwitch
     let groupJump = armedGroupJump(config.groupJump, keys: config.keys)
     tapState.withLock { s in
       s.chords = snapshot
       s.holdToSwitch = holdToSwitch
+      s.cmdOverlay = cmdOverlay
       s.groupJump = groupJump
       // Turning it off mid-hold must not switch on the coming release.
       if !holdToSwitch { s.hold.reset() }
@@ -178,7 +188,17 @@ final class Controller {
     panel.singleGroupName = ui.singleGroupName
     panel.showModeBadge = ui.modeBadge
     panel.layout = ui.layout
+    updateSystemSwitcher()
     refreshOverlay()
+  }
+
+  /// The system switcher is off while Jumplist owns ⌘⇥ and its tap is live, and while a chord is
+  /// being recorded (so ⌘⇥ can be recorded); on otherwise — including while the Settings window
+  /// pauses hotkeys, so ⌘⇥ there still switches apps.
+  private func updateSystemSwitcher() {
+    let recording = pauseReasons.contains(.recording)
+    let live = ownsCmdTab && hotkeysAvailable && pauseReasons.isEmpty
+    SystemSwitcher.setEnabled(!(recording || live))
   }
 
   /// Pauses (or resumes) global hotkeys for `reason`: while any reason holds, the tap passes
@@ -190,6 +210,7 @@ final class Controller {
     let any = !pauseReasons.isEmpty
     tapState.withLock { $0.paused = any }
     if any, overlay != nil { hideOverlay() }
+    updateSystemSwitcher()
   }
 
   /// The frame that picks the overlay/HUD screen: nil (the mouse's screen) with
@@ -319,6 +340,7 @@ final class Controller {
               return (.step(back: true), released)
             }
           }
+          if chord.modifiers.contains(.cmd), !s.cmdOverlay { return (.swallow, released) }
           return (.overlayKey, released)
         }
         guard let action else {
@@ -357,8 +379,6 @@ final class Controller {
         DispatchQueue.main.async { MainActor.assumeIsolated { step(back) } }
         return true
       case .overlayKey:
-        // ⌘-chords are swallowed but not interpreted (⌘J is not `j`).
-        if event.flags.contains(.maskCommand) { return true }
         // Translate on main: NSEvent/keyboard-layout APIs are kept off the tap thread.
         if let copy = event.copy() {
           let box = EventBox(event: copy)
@@ -372,7 +392,8 @@ final class Controller {
   /// Maps a keyDown swallowed for the overlay to an `OverlayKey`.
   static func overlayKey(for event: CGEvent) -> OverlayKey? {
     let control = event.flags.contains(.maskControl)
-    let option = event.flags.contains(.maskAlternate)
+    // ⌘ (still held after ⌘⇥) is ignored like ⌥: ⌘L reads as `l`.
+    let option = event.flags.contains(.maskAlternate) || event.flags.contains(.maskCommand)
     let shift = event.flags.contains(.maskShift)
     let ns = NSEvent(cgEvent: event)
     // With ⌃ held, `.characters` is a control code (⌃N → U+000E); with ⌥ still held after

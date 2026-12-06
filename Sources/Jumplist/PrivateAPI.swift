@@ -26,6 +26,8 @@ enum PrivateAPI {
   typealias PostEventRecordToFn = @convention(c) (
     UnsafeMutablePointer<ProcessSerialNumber>, UnsafeMutablePointer<UInt8>
   ) -> CGError
+  /// (symbolic hot key id, enabled). Ids: 1 ⌘⇥, 2 ⌘⇧⇥ (AltTab's CGSSymbolicHotKey).
+  typealias SetSymbolicHotKeyEnabledFn = @convention(c) (Int, Bool) -> CGError
   // Resolved via dlsym to avoid the deprecation warning on the public declaration.
   typealias GetProcessForPIDFn = @convention(c) (
     pid_t, UnsafeMutablePointer<ProcessSerialNumber>
@@ -56,4 +58,7 @@ enum PrivateAPI {
     "SLSCopyWindowsWithOptionsAndTags", CopyWindowsWithOptionsAndTagsFn.self)
   static let setFrontProcess = sky("_SLPSSetFrontProcessWithOptions", SetFrontProcessFn.self)
   static let postEventRecordTo = sky("SLPSPostEventRecordTo", PostEventRecordToFn.self)
+  static let setSymbolicHotKeyEnabled =
+    global("CGSSetSymbolicHotKeyEnabled", SetSymbolicHotKeyEnabledFn.self)
+    ?? sky("SLSSetSymbolicHotKeyEnabled", SetSymbolicHotKeyEnabledFn.self)
 }

@@ -13,7 +13,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var settings: SettingsWindowController?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    SystemSwitcher.restoreOnExit()
     configFile.load()
+    // A crash may have left it off; the controller turns it off again once its tap runs with
+    // ⌘⇥ bound (without Accessibility there is no tap, and the system switcher must stay).
+    SystemSwitcher.setEnabled(true)
     configFile.onChange = { [weak self] config, fromDisk in
       self?.rebuildMenu()
       self?.controller?.apply(config: config, fromDisk: fromDisk)
