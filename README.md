@@ -129,7 +129,7 @@ The config file is `~/.config/jumplist/config.toml`. It is created with the defa
 missing. Edits are picked up automatically, and the menu also has **Reload Config**. Any problems
 are listed under `Config: N warnings` in the menu. The file stays the source of truth: the
 [Settings window](#settings-window) is a front end for it (see the design in
-[`docs/superpowers/specs/2026-12-05-jumplist-settings-design.md`](../docs/superpowers/specs/2026-12-05-jumplist-settings-design.md)).
+[`docs/superpowers/specs/2026-12-05-jumplist-settings-design.md`](docs/superpowers/specs/2026-12-05-jumplist-settings-design.md)).
 
 ```toml
 # Top-level settings come before any [section].
