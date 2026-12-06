@@ -207,12 +207,10 @@ final class OverlayHostingView: NSHostingView<OverlayView> {
     for column in model.state.visibleColumns {
       for (a, b) in zip(column.items, column.items.dropFirst()) { following[a.key] = b.key }
     }
-    guard let target = dropTarget(at: p, items: items, groups: dropGroups(), axis: axis, following: following)
+    guard let placement = dropPlacement(at: p, items: items, groups: dropGroups(), axis: axis, following: following)
     else { return }
-    let hovered = items.first { $0.rect.contains(p) }
-    let secondHalf = hovered.map { axis == .vertical ? p.y >= $0.rect.midY : p.x >= $0.rect.midX } ?? false
-    model.drag?.target = target
-    model.drag?.markerAfter = secondHalf ? hovered?.key : nil
+    model.drag?.target = placement.target
+    model.drag?.markerAfter = placement.markerAfter
   }
 
   override func mouseUp(with event: NSEvent) {

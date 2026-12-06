@@ -25,25 +25,40 @@ public struct DropGroup: Equatable, Sendable {
 
 public enum DropAxis: Sendable { case vertical, horizontal }
 
-/// The drop target under `point`: on an item, before it (first half along `axis`) or before the
-/// next item of its group (second half; the group's end after its last); elsewhere in a group's
-/// area, that group's end; else nil. `items` are in display order. `following` maps each key to
-/// the next one in its group's full order (rows hidden behind "n more" included); without it the
-/// next drawn item is used.
+/// The drop target under `point`: relative to the item under it — or, elsewhere in a group's area
+/// (header, gaps, empty space), the group's item nearest along `axis` — before that item (first
+/// half along `axis`) or before the one after it (second half; `following` gives each key's next
+/// in its group's full order, rows hidden behind "n more" included; without it the next drawn
+/// item; nil past the last: the group's end). A group with no drawn item: its end. Else nil.
+/// `items` are in display order.
 public func dropTarget(
     at point: CGPoint, items: [DropItem], groups: [DropGroup], axis: DropAxis,
     following: [WindowKey: WindowKey]? = nil
 ) -> DropTarget? {
-    if let i = items.firstIndex(where: { $0.rect.contains(point) }) {
-        let item = items[i]
-        let firstHalf = axis == .vertical ? point.y < item.rect.midY : point.x < item.rect.midX
-        if firstHalf { return DropTarget(group: item.group, before: item.key) }
-        if let following { return DropTarget(group: item.group, before: following[item.key]) }
-        let next = items[(i + 1)...].first { $0.group == item.group }
-        return DropTarget(group: item.group, before: next?.key)
+    dropPlacement(at: point, items: items, groups: groups, axis: axis, following: following)?.target
+}
+
+/// `dropTarget`, plus the drawn item the marker goes after (second half of an item), if any.
+public func dropPlacement(
+    at point: CGPoint, items: [DropItem], groups: [DropGroup], axis: DropAxis,
+    following: [WindowKey: WindowKey]? = nil
+) -> (target: DropTarget, markerAfter: WindowKey?)? {
+    func along(_ p: CGPoint) -> CGFloat { axis == .vertical ? p.y : p.x }
+    func span(_ r: CGRect) -> (CGFloat, CGFloat, CGFloat) {
+        axis == .vertical ? (r.minY, r.midY, r.maxY) : (r.minX, r.midX, r.maxX)
     }
-    if let g = groups.first(where: { $0.rect.contains(point) }) {
-        return DropTarget(group: g.group, before: nil)
+    var index = items.firstIndex { $0.rect.contains(point) }
+    if index == nil, let g = groups.first(where: { $0.rect.contains(point) }) {
+        let v = along(point)
+        index = items.indices.filter { items[$0].group == g.group }.min { a, b in
+            func distance(_ i: Int) -> CGFloat { let (lo, _, hi) = span(items[i].rect); return max(lo - v, 0, v - hi) }
+            return distance(a) < distance(b)
+        }
+        if index == nil { return (DropTarget(group: g.group, before: nil), nil) }
     }
-    return nil
+    guard let i = index else { return nil }
+    let item = items[i]
+    if along(point) < span(item.rect).1 { return (DropTarget(group: item.group, before: item.key), nil) }
+    let next = following.map { $0[item.key] } ?? items[(i + 1)...].first { $0.group == item.group }?.key
+    return (DropTarget(group: item.group, before: next), item.key)
 }

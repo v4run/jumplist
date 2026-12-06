@@ -57,12 +57,30 @@ private let groups: [DropGroup] = [
   #expect(dropTarget(at: CGPoint(x: 50, y: 55), items: items, groups: groups, axis: .vertical)
     == DropTarget(group: "a", before: nil))     // lower half of the last
 }
-@Test func dropTargetOnAGroupsEmptySpaceIsItsEnd() {
+@Test func dropTargetInAGroupsEmptySpaceUsesTheNearestItem() {
+  // Above the first row (header): before it. Below the last: the end. Between groups: nothing.
   #expect(dropTarget(at: CGPoint(x: 50, y: -10), items: items, groups: groups, axis: .vertical)
+    == DropTarget(group: "a", before: k(1)))
+  #expect(dropTarget(at: CGPoint(x: 50, y: 75), items: items, groups: groups, axis: .vertical)
     == DropTarget(group: "a", before: nil))
   #expect(dropTarget(at: CGPoint(x: 150, y: 70), items: items, groups: groups, axis: .vertical)
     == DropTarget(group: nil, before: nil))
   #expect(dropTarget(at: CGPoint(x: 110, y: 10), items: items, groups: groups, axis: .vertical) == nil)
+}
+// The strip's marker sits in the gap between icons: hovering it must not jump to the group's end.
+@Test func dropTargetInTheGapBetweenIconsStaysBetweenThem() {
+  let icons = [
+    DropItem(key: k(1), group: nil, rect: CGRect(x: 0, y: 0, width: 100, height: 100)),
+    DropItem(key: k(2), group: nil, rect: CGRect(x: 106, y: 0, width: 100, height: 100)),
+    DropItem(key: k(3), group: nil, rect: CGRect(x: 212, y: 0, width: 100, height: 100)),
+  ]
+  let cluster = [DropGroup(group: nil, rect: CGRect(x: 0, y: -20, width: 312, height: 120))]
+  for x in [101.0, 103.0, 105.0] {
+    #expect(dropTarget(at: CGPoint(x: x, y: 50), items: icons, groups: cluster, axis: .horizontal)
+      == DropTarget(group: nil, before: k(2)))
+  }
+  #expect(dropTarget(at: CGPoint(x: 150, y: -10), items: icons, groups: cluster, axis: .horizontal)
+    == DropTarget(group: nil, before: k(2)))  // header above an icon: by x
 }
 @Test func dropTargetHorizontalUsesX() {
   #expect(dropTarget(at: CGPoint(x: 130, y: 25), items: items, groups: groups, axis: .horizontal)
