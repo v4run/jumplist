@@ -17,6 +17,29 @@ unknown, or always the mouse's screen with [`overlay_screen = "mouse"`](#configu
 `3 NAME · 4`: the group's number, its name, and how many items it holds. The `other` column has
 no number. The column you are in has a highlighted border.
 
+**Look.** The overlay is a frosted panel (the system HUD material) with rounded corners and a
+hairline border. It follows the system appearance, light or dark, and the selection is drawn in
+your system accent colour. With *Reduce Transparency* on it uses an opaque window background
+instead of the material. It fades and scales in over about 120 ms (with *Reduce Motion* it only
+fades); moving the selection is never animated.
+
+**Size.** The overlay is as tall as its tallest column needs, up to 70% of the screen height.
+`other` does not stretch it: it shows as many rows as the tallest group (at least six), then
+`n more ▾`; moving into the hidden rows scrolls the column, with `▴ n more` above once rows are
+hidden at the top. A group taller than the overlay scrolls the same way. The panel is centred
+when it opens; later changes (filtering, tagging) keep its top edge where it is.
+
+**Jump labels.** Every row starts with a small letter chip: its jump label. In normal mode,
+typing a label switches to that window at once, the same as selecting it and pressing Enter
+(it obeys `windowless`; to reopen a windowless app, select it and press ⇧Enter). The singles
+are `a s d f e r w c v n m i o p`; after those, two-key labels are `z`, `y` or `b` followed by a
+single (`za`, `ys`, …). A pending `z`/`y`/`b` shows in the bottom line like a pending count; Esc
+or a key that doesn't complete a label cancels it. When all 56 are taken, rows have no label.
+Labels are sticky: a window keeps its label until it goes away, and a new window takes the first
+free one. At launch they are handed out in visual order (groups left to right, then `other`).
+Rows hidden behind `n more` keep working labels. In filter, tag, rename and help modes labels are
+hidden and letters type text. `jump_labels = false` hides the chips and turns labels off.
+
 Row marks:
 
 - **Focus bar.** A thin bar at the left edge of a row marks the window that is focused right now.
@@ -98,6 +121,8 @@ switch_popup   = true        # show the HUD after a hotkey switch
 key_hints      = true        # show hint lines in the overlay
 overlay_screen = "focused"   # "focused" or "mouse"
 windowless     = "activate"  # "activate" (like ⌘⇥) or "reopen" (like a Dock click)
+jump_labels    = true        # letter chips on overlay rows; typing one switches
+hold_to_switch = true        # hold the overlay modifiers, release to switch (coming soon)
 ```
 
 - `groups` must come before `[keys]`. It can span several lines (`groups = [` … `]`, with
@@ -113,6 +138,9 @@ windowless     = "activate"  # "activate" (like ⌘⇥) or "reopen" (like a Dock
   asks it to show a window, as a Dock click does. ⇧Enter always reopens. Reopening needs no extra
   permission, but it only works when one copy of the app is running: with several (say, Chrome
   profiles run as separate processes) Jumplist can't target one, so it just brings it forward.
+  `jump_labels` shows the [jump labels](#the-overlay) and makes typing one switch; `false` hides
+  them and letters keep their other meanings. `hold_to_switch` is read and saved now; its
+  behaviour (release the overlay chord's modifiers to switch) arrives in a later version.
   A bad value (not `true`/`false`, or an unknown
   `overlay_screen`) or an unknown key is ignored, keeps the default, and adds a warning such as
   `line 12: overlay_screen must be "focused" or "mouse"`. Changes apply right away, with no
@@ -150,6 +178,9 @@ It has two tabs.
 
 - **Launch at login.** See [Launch at login](#launch-at-login).
 - **Show switch popup** (`switch_popup`) and **Show key hints** (`key_hints`).
+- **Show jump labels** (`jump_labels`).
+- **Hold ⌥ to switch on release** (`hold_to_switch`). The label names the modifiers of your
+  overlay chord.
 - **Overlay opens on** (`overlay_screen`): the screen of the focused window, or the screen with
   the mouse pointer.
 - **Selecting a windowless app** (`windowless`): brings it forward, or opens a window.
@@ -231,6 +262,7 @@ with the keys below, and press Enter to switch.
 | `g1` … `g9` | Jump to the column of the group with that number (no-op if that group is hidden or does not exist) |
 | `go` | Jump to the `other` column |
 | Enter | Switch to the selected item and close |
+| `a` `s` `d` `f` …, `za` … | Switch to the row with that [jump label](#the-overlay) and close |
 | ⇧Enter | Same, and a windowless app is asked to show a window (like a Dock click) |
 | Esc, ⌃[, ⌃C, `q` | Close without changing focus (Esc first cancels a pending count or `g`) |
 | `/` | Filter mode |

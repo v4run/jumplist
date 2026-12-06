@@ -23,10 +23,17 @@ final class OverlayPanel {
   private let panel: NSPanel
   private let model: OverlayModel
   private let hosting: NSHostingView<OverlayView>
+  /// The frosted material the hosting view sits in (the panel's content view).
+  private let material: NSVisualEffectView
   /// Screen chosen at `show`; updates re-center on it rather than chasing the mouse.
   private var screen: NSScreen?
   /// First column shown when the columns don't all fit; reset on each `show`.
   private var firstColumn = 0
+  /// First row shown per column (by name) when a column has more rows than fit; reset on `show`.
+  private var firstRows: [String: Int] = [:]
+  /// The panel's top edge after the first render of a `show`: later renders keep it, so height
+  /// changes grow or shrink the panel downward instead of re-centring it.
+  private var anchoredTop: CGFloat?
   /// `[ui] key_hints`: false drops the hint line and first-run banner (and their height reserve).
   var showHints = true
 
@@ -50,10 +57,12 @@ final class OverlayPanel {
 
     let hosting = NSHostingView(rootView: OverlayView(model: model))
     hosting.sizingOptions = [.intrinsicContentSize]  // `render` sizes the panel to fit
-    panel.contentView = hosting
+    let material = PanelMaterial.host(hosting, cornerRadius: OverlayMetrics.cornerRadius)
+    panel.contentView = material
     self.panel = panel
     self.model = model
     self.hosting = hosting
+    self.material = material
     // Warm up the SwiftUI graph now so the first `show` is cheap.
     hosting.layoutSubtreeIfNeeded()
   }
@@ -67,9 +76,12 @@ final class OverlayPanel {
     screen = screenForFrame(focusedFrame)
     model.focusedKey = focusedKey
     firstColumn = 0
+    firstRows = [:]
+    anchoredTop = nil
     render(state, groupNames: groupNames)
     // A hidden app's windows stay off screen (e.g. after a hide fallback on closing Settings).
     if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+    PanelMaterial.animateIn(panel, view: material)
     panel.orderFrontRegardless()
   }
 
@@ -84,9 +96,9 @@ final class OverlayPanel {
 
   private func render(_ state: OverlayState, groupNames: [String]) {
     let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-    // Panel is capped at 80% of the screen; header, padding and mode line take ~130 pt,
+    // Panel is capped at 70% of the screen; header, padding and mode line take ~130 pt,
     // the tag prompt (field row, completions, hint) roughly 150 more.
-    let cap = (visible.height * 0.8).rounded(.down)
+    let cap = (visible.height * 0.7).rounded(.down)
     var reserve: CGFloat = 130
     if case .tag = state.mode { reserve += showHints ? 150 : 130 }  // the hint line is ~20 pt
     let columns = state.visibleColumns
@@ -113,22 +125,114 @@ final class OverlayPanel {
       model.columnWindow = nil
     }
     if model.columnWindow != nil { reserve += 26 }  // "n more" row
-    model.maxListHeight = max(cap - reserve, 3 * OverlayMetrics.rowHeight)
+    let maxList = max(cap - reserve, 3 * OverlayMetrics.rowHeight)
+    model.rowWindows = rowWindows(columns, state: state, maxList: maxList)
     model.showHints = showHints
+    model.reduceTransparency = PanelMaterial.reduceTransparency
+    #if DEBUG
+      if model.forceReduceTransparency { model.reduceTransparency = true }
+    #endif
     model.state = state
     model.groupNames = groupNames
     AppIcons.prune(keeping: Set(state.visibleColumns.flatMap { $0.items.map(\.key.pid) }))
     hosting.layoutSubtreeIfNeeded()
     var size = hosting.fittingSize
-    size.height = min(size.height, (visible.height * 0.8).rounded(.down))
+    size.height = min(size.height, cap)
+    // The first render of a `show` centres the panel (a little above the middle); later ones
+    // keep its top edge where it is.
+    let top =
+      anchoredTop ?? (visible.midY + size.height / 2 + visible.height * 0.08).rounded()
+    anchoredTop = top
     let origin = NSPoint(
       x: (visible.midX - size.width / 2).rounded(),
-      y: (visible.midY - size.height / 2 + visible.height * 0.08).rounded())
+      y: max(top - size.height, visible.minY))
     panel.setFrame(NSRect(origin: origin, size: size), display: true)
+    panel.invalidateShadow()
+  }
+
+  /// Rows shown per shown column. A column taller than `maxList` shows a window of rows around
+  /// its selection (moved minimally). "other" never makes the panel taller than the tallest
+  /// group (or six rows, whichever is more): it shows what fits, then "n more ▾".
+  private func rowWindows(_ columns: [Column], state: OverlayState, maxList: CGFloat) -> [String: RowWindow] {
+    let shown = model.columnWindow?.clamped(to: columns.indices) ?? columns.indices
+    let groupNeed = shown.filter { !columns[$0].isOther }
+      .map { OverlayMetrics.listHeight(rows: columns[$0].items.count) }.max()
+    let otherHeight = groupNeed.map { min(max($0, OverlayMetrics.listHeight(rows: 6)), maxList) } ?? maxList
+    var out: [String: RowWindow] = [:]
+    for index in shown {
+      let column = columns[index]
+      let height = column.isOther ? otherHeight : maxList
+      let window = RowWindow.fitting(
+        count: column.items.count, selected: index == state.col ? state.row : nil,
+        first: firstRows[column.name] ?? 0, height: height)
+      firstRows[column.name] = window.first
+      out[column.name] = window
+    }
+    return out
   }
 
   var contentView: NSView? { panel.contentView }
 
   /// Current frame (for the debug snapshot path).
   var frame: NSRect { panel.frame }
+
+  #if DEBUG
+    /// Snapshots: light or dark rendering regardless of the system appearance.
+    var appearance: NSAppearance? {
+      get { panel.appearance }
+      set { panel.appearance = newValue }
+    }
+    /// Snapshots: render as if Reduce Transparency were on.
+    var forceReduceTransparency: Bool {
+      get { model.forceReduceTransparency }
+      set { model.forceReduceTransparency = newValue }
+    }
+  #endif
+}
+
+/// The rows of a column that are drawn: `first..<first + count`, with "n more" lines for the
+/// rows hidden above and below.
+struct RowWindow: Equatable {
+  var first: Int
+  var count: Int
+  var total: Int
+
+  var range: Range<Int> { first..<(first + count) }
+  var hiddenAbove: Int { first }
+  var hiddenBelow: Int { total - first - count }
+
+  static func all(_ total: Int) -> RowWindow { RowWindow(first: 0, count: total, total: total) }
+
+  /// The window of `total` rows that fits `height` (indicator lines included), starting at
+  /// `first` and moved minimally so `selected` is inside.
+  static func fitting(count total: Int, selected: Int?, first: Int, height: CGFloat) -> RowWindow {
+    let step = OverlayMetrics.rowHeight + OverlayMetrics.rowSpacing
+    let moreStep = OverlayMetrics.moreHeight + OverlayMetrics.rowSpacing
+    func fits(_ h: CGFloat) -> Int { max(1, Int((h + OverlayMetrics.rowSpacing) / step)) }
+    if total == 0 || fits(height) >= total { return .all(total) }
+    var f = first
+    var k = 1
+    for _ in 0..<4 {
+      f = min(max(f, 0), total - 1)
+      let above = f > 0 ? moreStep : 0
+      k = fits(height - above)
+      if f + k < total { k = fits(height - above - moreStep) }  // room for "n more ▾"
+      if f + k > total, f > 0 {  // spare room at the end: show more of the rows above
+        f = max(0, total - k)
+        continue
+      }
+      if let s = selected, s >= 0, s < total {
+        if s < f { f = s; continue }
+        if s >= f + k { f = s - k + 1; continue }
+      }
+      break
+    }
+    f = min(max(f, 0), total - 1)
+    // Didn't settle (never seen): fall back to the worst case, both indicator lines shown.
+    if let s = selected, s >= 0, s < total, s < f || s >= f + k {
+      k = fits(height - 2 * moreStep)
+      f = s < f ? s : s - k + 1
+    }
+    return RowWindow(first: f, count: min(k, total - f), total: total)
+  }
 }

@@ -6,7 +6,10 @@ import SwiftUI
 /// Debug-only: `JUMPLIST_SNAPSHOT=/path/out.png` renders the overlay with fake windows into
 /// `out.png` (numbers skip a hidden empty group; one row per flag; focus mark), `out-filter.png`,
 /// `out-tag.png` (selected prefill), `out-rename.png`, `out-help.png`, `out-empty.png` (no named
-/// groups: first-run hint) `out-wide.png` (8 groups: horizontal scroll), `out-nohints.png` (`key_hints = false`), `out-hud.png` and `out-hud-none.png`, then exits.
+/// groups: first-run hint) `out-wide.png` (8 groups: horizontal scroll), `out-nohints.png` (`key_hints = false`),
+/// `out-light.png` / `out-dark.png` (forced appearance), `out-reduced.png` (Reduce Transparency
+/// look), `out-prefix.png` (pending `z` label prefix), `out-hud.png` and `out-hud-none.png`, then
+/// exits. Unless named, shots follow the system appearance.
 @MainActor
 enum Snapshot {
   static func runIfRequested() {
@@ -46,11 +49,16 @@ enum Snapshot {
     store.tag(key(2, 104), into: "comms", alias: "chat")
     store.tag(key(3, nil), into: "comms", alias: nil)
     store.tag(key(4, 105), into: "comms", alias: nil)
-    let columns = store.columns(for: instances)
+    var book = LabelBook()
+    book.sync(store.columns(for: instances).flatMap { $0.items.map(\.key) })
+    let columns = labeled(store.columns(for: instances), with: book)
     let groups = store.groupNames
     let focused = key(1, 103)
 
-    let normal = OverlayState(columns: columns, groupNames: groups, selecting: otherInstances[35].key)
+    let normal = OverlayState(
+      columns: columns, groupNames: groups, selecting: otherInstances[35].key, jumpLabels: true)
+    var prefix = OverlayState(columns: columns, groupNames: groups, selecting: key(1, 103), jumpLabels: true)
+    _ = prefix.handle(.char("z"))
     var filter = OverlayState(columns: columns, groupNames: groups, selecting: nil)
     for ch in "/term" { _ = filter.handle(.char(ch)) }
     var tag = OverlayState(columns: columns, groupNames: groups, selecting: key(0, 101))
@@ -67,7 +75,8 @@ enum Snapshot {
     }
     let wideColumns = wideStore.columns(for: instances)
     let wide = OverlayState(
-      columns: wideColumns, groupNames: wideStore.groupNames, selecting: otherInstances[7].key)
+      columns: labeled(wideColumns, with: book), groupNames: wideStore.groupNames,
+      selecting: otherInstances[7].key, jumpLabels: true)
 
     // ImageRenderer draws ScrollView content as empty, so render through the real panel: the
     // hosting view is laid out and scrolled on the run loop, then captured with cacheDisplay.
@@ -107,6 +116,15 @@ enum Snapshot {
     panel.showHints = false
     shot(normal, groups, "nohints")
     panel.showHints = true
+    shot(prefix, groups, "prefix")
+    panel.appearance = NSAppearance(named: .aqua)
+    shot(prefix, groups, "light")
+    panel.appearance = NSAppearance(named: .darkAqua)
+    shot(prefix, groups, "dark")
+    panel.forceReduceTransparency = true
+    shot(prefix, groups, "reduced")
+    panel.forceReduceTransparency = false
+    panel.appearance = nil
     panel.hide()
     let hud = HudPanel()
     func hudShot(_ message: HudMessage, _ suffix: String) {

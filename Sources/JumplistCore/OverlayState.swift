@@ -32,7 +32,7 @@ public struct OverlayState: Equatable, Sendable {
     var groupNames: [String]
     var count: Int?
     var gPending = false
-    let jumpLabels: Bool
+    public let jumpLabels: Bool
     public private(set) var labelPrefix: Character?
 
     public init(columns: [Column], groupNames: [String], selecting key: WindowKey?, jumpLabels: Bool = false) {

@@ -69,6 +69,17 @@ final class SettingsModel {
 
   func setSwitchPopup(_ on: Bool) { save("ui", [("switch_popup", on ? "true" : "false")]) }
   func setKeyHints(_ on: Bool) { save("ui", [("key_hints", on ? "true" : "false")]) }
+  func setJumpLabels(_ on: Bool) { save("ui", [("jump_labels", on ? "true" : "false")]) }
+  func setHoldToSwitch(_ on: Bool) { save("ui", [("hold_to_switch", on ? "true" : "false")]) }
+
+  /// The overlay chord's modifiers as symbols (`⌥`), for the hold-to-switch label.
+  var overlayModifiers: String {
+    guard let chord = config.keys[.overlay] else { return "the modifiers" }
+    let full = displayString(chord)
+    let key = displayString(KeyChord(keyCode: chord.keyCode, modifiers: []))
+    let mods = String(full.dropLast(key.count))
+    return mods.isEmpty ? "the modifiers" : mods
+  }
   func setOverlayScreen(_ s: OverlayScreen) { save("ui", [("overlay_screen", tomlStringValue(s.rawValue))]) }
   func setWindowless(_ w: WindowlessAction) { save("ui", [("windowless", tomlStringValue(w.rawValue))]) }
 
@@ -207,6 +218,12 @@ private struct GeneralSettings: View {
         Toggle(
           "Show key hints",
           isOn: Binding(get: { model.config.ui.keyHints }, set: { model.setKeyHints($0) }))
+        Toggle(
+          "Show jump labels",
+          isOn: Binding(get: { model.config.ui.jumpLabels }, set: { model.setJumpLabels($0) }))
+        Toggle(
+          "Hold \(model.overlayModifiers) to switch on release",
+          isOn: Binding(get: { model.config.ui.holdToSwitch }, set: { model.setHoldToSwitch($0) }))
         Picker(
           "Overlay opens on",
           selection: Binding(get: { model.config.ui.overlayScreen }, set: { model.setOverlayScreen($0) })

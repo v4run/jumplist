@@ -47,6 +47,8 @@ final class Controller {
   let configFile: ConfigFile
   var store: GroupStore
   var history = History()
+  /// Sticky jump labels for every tracked item, synced eagerly as windows come and go.
+  private(set) var labels = LabelBook()
   /// Past stores, pushed before each overlay effect that changed the store; `u` pops one.
   private var undoStack = UndoStack<GroupStore>()
   /// The focused key whose anchor is `history.current`: lets a later snapshot replace a
@@ -86,6 +88,7 @@ final class Controller {
     tracker.onFocus = { [weak self] key in self?.focused(key) }
     tracker.onActivate = { [weak self] _ in self?.appActivated() }
     tracker.start()
+    syncLabels()
 
     let tap = EventTap(
       handler: Self.makeTapHandler(
@@ -172,7 +175,13 @@ final class Controller {
 
   /// Columns for the overlay and hotkeys, from the tracker's cached snapshot (no AX).
   func columns() -> [Column] {
-    store.columns(for: tracker.instances)
+    labeled(store.columns(for: tracker.instances), with: labels)
+  }
+
+  /// Gives every tracked item a label, newcomers in visual order (groups left to right, then
+  /// other); existing labels stay put.
+  private func syncLabels() {
+    labels.sync(store.columns(for: tracker.instances).flatMap { $0.items.map(\.key) })
   }
 
   // MARK: Tracker hooks
@@ -202,6 +211,7 @@ final class Controller {
     // Tags survive while the WindowServer still lists the window, even if it's briefly unlisted.
     let alive = tracker.aliveKeys
     store.prune(keeping: keys, alive: alive)
+    syncLabels()
     let cols = columns()
     if let f = tracker.focusedKey {
       if f != anchoredFocus {
@@ -393,7 +403,8 @@ final class Controller {
     }
     hud.hide()
     let cols = columns()
-    let state = OverlayState(columns: cols, groupNames: store.groupNames, selecting: focusAnchor(cols))
+    let state = OverlayState(
+      columns: cols, groupNames: store.groupNames, selecting: focusAnchor(cols), jumpLabels: ui.jumpLabels)
     overlay = state
     tapState.withLock { $0.overlayVisible = true }
     panel.show(
