@@ -7,7 +7,7 @@ import os
 /// after a crash it stays off until Jumplist runs again or the user logs out.
 @MainActor
 enum SystemSwitcher {
-  private static let log = Logger(subsystem: "dev.jumplist", category: "switcher")
+  private static let log = Logger(subsystem: "local.jumplist.Jumplist", category: "switcher")
   /// ⌘⇥, ⌘⇧⇥.
   private static let hotKeys = [1, 2]
   private static var signalSources: [DispatchSourceSignal] = []
