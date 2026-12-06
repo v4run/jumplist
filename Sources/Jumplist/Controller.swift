@@ -204,7 +204,7 @@ final class Controller {
   /// Gives every tracked item a label, newcomers in visual order (groups left to right, then
   /// other); existing labels stay put.
   private func syncLabels() {
-    labels.sync(store.columns(for: tracker.instances).flatMap { $0.items.map(\.key) })
+    labels.sync(store.columns(for: tracker.instances).flatMap { $0.items.map(\.key) }, alive: tracker.aliveKeys)
   }
 
   // MARK: Tracker hooks

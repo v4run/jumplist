@@ -15,18 +15,29 @@ public struct LabelBook: Equatable, Sendable {
 
     public init() {}
 
-    /// `keys` is every tracked item in visual order.
+    /// `keys` is every tracked item in visual order. Same as `sync(keys, alive: Set(keys))`.
     public mutating func sync(_ keys: [WindowKey]) {
+        sync(keys, alive: Set(keys))
+    }
+
+    /// `keys` is every listed item in visual order; `alive` is every key that still exists
+    /// (as for `GroupStore.prune(keeping:alive:)`). A window that is alive but not listed (its
+    /// app is briefly busy) keeps its label, so it comes back where it was. A windowless
+    /// `(pid, nil)` key frees its label as soon as it isn't listed, handing it to the app's
+    /// lowest-numbered unlabelled listed window (the same heir rule as `prune`).
+    public mutating func sync(_ keys: [WindowKey], alive: Set<WindowKey>) {
         let present = Set(keys)
         var freed: [WindowKey: String] = [:]
         for (key, label) in byKey where !present.contains(key) {
+            if key.windowID != nil && alive.contains(key) { continue }
             freed[key] = label
             byKey[key] = nil
             byLabel[label] = nil
         }
-        // A vanished windowless (pid, nil) key hands its label to the app's first new window.
         for (key, label) in freed.sorted(by: { $0.key < $1.key }) where key.windowID == nil {
-            if let heir = keys.first(where: { $0.pid == key.pid && $0.windowID != nil && byKey[$0] == nil }) {
+            let heir = keys.filter { $0.pid == key.pid && $0.windowID != nil && byKey[$0] == nil }
+                .min { $0.windowID! < $1.windowID! }
+            if let heir {
                 byKey[heir] = label
                 byLabel[label] = heir
             }

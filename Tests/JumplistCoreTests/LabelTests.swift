@@ -64,3 +64,35 @@ import Testing
 @Test func commandKeysAreNeverLabels() {
   #expect(Set(labelSingles + labelPrefixes).isDisjoint(with: Set("hjklgGtxuqHJKLRD/?$<>0123456789")))
 }
+@Test func aliveUnlistedWindowKeepsItsLabel() {
+  var b = LabelBook(); let all: Set = [k(1,1), k(2,2), k(3,3)]
+  b.sync([k(1,1), k(2,2), k(3,3)], alive: all)
+  b.sync([k(1,1), k(3,3), k(4,4)], alive: all.union([k(4,4)]))  // (2,2) briefly unlisted, still alive
+  #expect(b.label(for: k(4,4)) == "f")                          // doesn't take s
+  b.sync([k(1,1), k(2,2), k(3,3), k(4,4)], alive: all.union([k(4,4)]))
+  #expect([k(1,1), k(2,2), k(3,3), k(4,4)].map { b.label(for: $0) } == ["a", "s", "d", "f"])
+}
+@Test func windowlessStandInDoesNotShiftAliveWindowsLabels() {
+  var b = LabelBook(); let alive: Set = [k(1,1), k(7,70), k(7,71), k(7,72), k(7)]
+  b.sync([k(1,1), k(7,70), k(7,71), k(7,72)], alive: alive)
+  let before = [k(7,70), k(7,71), k(7,72)].map { b.label(for: $0) }
+  #expect(before == ["s", "d", "f"])
+  b.sync([k(1,1), k(7)], alive: alive)                          // app busy: only its stand-in is listed
+  #expect(b.label(for: k(7)) == "e")
+  b.sync([k(1,1), k(7,72), k(7,70), k(7,71)], alive: alive)     // windows return, in any order
+  #expect([k(7,70), k(7,71), k(7,72)].map { b.label(for: $0) } == before)
+  #expect(b.label(for: k(7)) == nil)
+  b.sync([k(1,1), k(7,70), k(7,71), k(7,72), k(8,80)], alive: alive.union([k(8,80)]))
+  #expect(b.label(for: k(8,80)) == "e")                         // the stand-in's label was freed
+}
+@Test func deadWindowLabelIsFreed() {
+  var b = LabelBook(); b.sync([k(1,1), k(2,2)], alive: [k(1,1), k(2,2)])
+  b.sync([k(1,1), k(3,3)], alive: [k(1,1), k(3,3)])
+  #expect(b.label(for: k(3,3)) == "s")
+}
+@Test func windowlessHeirIsLowestUnlabelledWindowID() {
+  var b = LabelBook(); b.sync([k(1,1), k(7)])
+  b.sync([k(1,1), k(7,90), k(7,70)])                            // visual order differs from ID order
+  #expect(b.label(for: k(7,70)) == "s")
+  #expect(b.label(for: k(7,90)) == "d")
+}
