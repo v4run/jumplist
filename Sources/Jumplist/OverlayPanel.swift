@@ -24,7 +24,7 @@ final class OverlayPanel {
   private let model: OverlayModel
   private let hosting: OverlayHostingView
   /// The frosted material the hosting view sits in (the panel's content view).
-  private let material: NSVisualEffectView
+  private let material: NSView
   /// Screen chosen at `show`; updates re-center on it rather than chasing the mouse.
   private var screen: NSScreen?
   /// First column shown when the columns don't all fit; reset on each `show`.
@@ -71,7 +71,7 @@ final class OverlayPanel {
     let hosting = OverlayHostingView(rootView: OverlayView(model: model))
     hosting.model = model
     hosting.sizingOptions = [.intrinsicContentSize]  // `render` sizes the panel to fit
-    let material = PanelMaterial.host(hosting, cornerRadius: OverlayMetrics.cornerRadius)
+    let material = PanelMaterial.hostGlass(hosting, cornerRadius: OverlayMetrics.cornerRadius)
     panel.contentView = material
     self.panel = panel
     self.model = model
@@ -187,6 +187,20 @@ final class OverlayPanel {
     #if DEBUG
       if model.forceReduceTransparency { model.reduceTransparency = true }
     #endif
+    // The strip's corners follow its icon size, like ⌘⇥'s, while it shows only its icons. Help, a
+    // prompt or a mode line sit in the panel's corners, which the large curve would cut, so those
+    // (and the other layouts) keep the standard corners.
+    let stripOnly = layout == .strip && {
+      if case .help = state.mode { return false }
+      return !ModeLine.hasContent(state, showHints: showHints, showBadge: model.showModeBadge)
+    }()
+    let radius = stripOnly
+      ? max(OverlayMetrics.cornerRadius, (LayoutMetrics.stripPanelRadius * model.stripIcon / LayoutMetrics.stripMaxIcon).rounded())
+      : OverlayMetrics.cornerRadius
+    if model.cornerRadius != radius {
+      model.cornerRadius = radius
+      PanelMaterial.setCornerRadius(material, radius)
+    }
     model.state = state
     model.groupNames = groupNames
     AppIcons.prune(keeping: Set(state.visibleColumns.flatMap { $0.items.map(\.key.pid) }))
@@ -242,21 +256,24 @@ final class OverlayPanel {
     return window
   }
 
-  /// Strip icons shown when they're wider than `maxWidth`: a window around the selection, moved
-  /// minimally. A cluster's first icon also pays for its divider and a too-wide header.
+  /// The strip's icon size and the icons shown: like ⌘⇥, icons shrink from 128 pt (down to
+  /// `stripMinIcon`) so the row fits min(1280 pt, `maxWidth`); past that, a window around the
+  /// selection, moved minimally. A cluster's first icon also pays for the divider before it.
   private func stripWindow(_ columns: [Column], state: OverlayState, maxWidth: CGFloat) -> SliceWindow {
     let positions = stripPositions(columns)
-    let cell = LayoutMetrics.stripCellWidth + LayoutMetrics.stripCellSpacing
-    let sizes = positions.map { p -> CGFloat in
-      guard p.row == 0 else { return cell }
-      let header = CGFloat(columns[p.col].name.count + 2) * 9
-      let icons = CGFloat(columns[p.col].items.count) * cell
-      return cell + 2 * LayoutMetrics.stripClusterSpacing + 1
-        + max(0, max(header, LayoutMetrics.stripMinCluster) - icons)
-    }
+    let clusters = columns.filter { !$0.items.isEmpty }.count
+    let budget = maxWidth - 2 * LayoutMetrics.stripExtraInset
+    let room = min(LayoutMetrics.stripMaxRow, budget) - LayoutMetrics.stripDividers(clusters)
+    let n = CGFloat(max(positions.count, 1))
+    let fit = ((room - (n - 1) * LayoutMetrics.stripGap) / n).rounded(.down)
+    let icon = min(max(fit, LayoutMetrics.stripMinIcon), LayoutMetrics.stripMaxIcon)
+    model.stripIcon = icon
+    let cell = icon + LayoutMetrics.stripGap
+    let divider = 2 * LayoutMetrics.stripDividerGap + 1
+    let sizes = positions.map { p -> CGFloat in p.row == 0 && p.col > 0 ? cell + divider : cell }
     let selected = positions.firstIndex { $0 == (state.col, state.row) }
     let window = SliceWindow.fitting(
-      sizes: sizes, keep: selected.map { $0..<($0 + 1) }, first: firstStripItem, budget: maxWidth,
+      sizes: sizes, keep: selected.map { $0..<($0 + 1) }, first: firstStripItem, budget: budget,
       reserve: 2 * LayoutMetrics.stripMoreWidth)
     firstStripItem = window.first
     return window

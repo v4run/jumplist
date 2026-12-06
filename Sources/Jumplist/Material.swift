@@ -21,6 +21,33 @@ enum PanelMaterial {
     return effect
   }
 
+  /// Like `host`, but Liquid Glass (`NSGlassEffectView`, regular style) on macOS 26 and later,
+  /// the frosted material before that. Change the corners later with `setCornerRadius`.
+  static func hostGlass(_ content: NSView, cornerRadius: CGFloat) -> NSView {
+    if #available(macOS 26.0, *), useGlass {
+      let glass = NSGlassEffectView()
+      glass.style = .regular
+      glass.cornerRadius = cornerRadius
+      glass.wantsLayer = true
+      glass.contentView = content
+      return glass
+    }
+    return host(content, cornerRadius: cornerRadius)
+  }
+
+  /// False makes `hostGlass` use the frosted material: debug snapshots render the view offscreen,
+  /// where Liquid Glass (drawn by the WindowServer) comes out blank.
+  nonisolated(unsafe) static var useGlass = true
+
+  /// Updates the corners of a view made by `hostGlass` (or `host`).
+  static func setCornerRadius(_ view: NSView, _ radius: CGFloat) {
+    if #available(macOS 26.0, *), let glass = view as? NSGlassEffectView {
+      if glass.cornerRadius != radius { glass.cornerRadius = radius }
+      return
+    }
+    if let effect = view as? NSVisualEffectView { effect.maskImage = roundedMask(radius: radius) }
+  }
+
   /// A stretchable mask: the corners are drawn once with SwiftUI's continuous curve, the middle
   /// stretches (`capInsets` cover the whole curve, which reaches past `radius`).
   static func roundedMask(radius: CGFloat) -> NSImage {

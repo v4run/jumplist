@@ -53,7 +53,7 @@ private func tagPrompt(_ s: OverlayState) -> TagPrompt? {
   #expect(s.handle(.shiftEnter) == .tag(k(5), group: "web", alias: nil))
   var e = OverlayState(columns: kcols, groupNames: ["api"], selecting: k(1))
   _ = e.handle(.char("t")); _ = e.handle(.backspace)
-  #expect(e.handle(.shiftEnter) == .untag(k(1)))
+  #expect(e.handle(.shiftEnter) == .tag(k(1), group: "other", alias: nil))
 }
 
 @Test func ctrlBracketAndCtrlCAreEscape() {

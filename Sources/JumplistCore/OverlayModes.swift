@@ -208,9 +208,7 @@ extension OverlayState {
             let option = options[min(max(p.highlighted, 0), options.count - 1)]
             let name: String
             switch option {
-            case .untag:
-                mode = .normal
-                return .untag(p.key)
+            case .untag: name = otherGroupName
             case .existing(let n), .create(let n): name = n
             }
             let alias = p.aliasInput.trimmingCharacters(in: .whitespaces)
@@ -219,11 +217,9 @@ extension OverlayState {
         case .shiftEnter:
             // The literal input, ignoring the highlighted suggestion.
             let input = p.groupInput.trimmingCharacters(in: .whitespaces)
-            if input.isEmpty || input.lowercased() == otherGroupName {
-                mode = .normal
-                return .untag(p.key)
-            }
-            let name = groupNames.first { $0.lowercased() == input.lowercased() } ?? input
+            // Empty or `other`: back to `other`, with the alias as typed.
+            let name = input.isEmpty || input.lowercased() == otherGroupName
+                ? otherGroupName : groupNames.first { $0.lowercased() == input.lowercased() } ?? input
             let alias = p.aliasInput.trimmingCharacters(in: .whitespaces)
             mode = .normal
             return .tag(p.key, group: name, alias: alias.isEmpty ? nil : alias)

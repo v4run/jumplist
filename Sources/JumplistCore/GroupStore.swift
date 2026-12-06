@@ -165,10 +165,9 @@ public struct GroupStore: Equatable, Sendable {
         groupNames.insert(n, at: delta > 0 ? t + 1 : t)
     }
 
-    /// Deletes group `name`: its members go to `other` and lose their aliases.
+    /// Deletes group `name`: its members go to `other`, keeping their aliases.
     public mutating func deleteGroup(_ name: String) {
         guard let n = canonical(name) else { return }
-        for key in members[n] ?? [] { aliases[key] = nil }
         members[n] = nil
         groupNames.removeAll { $0 == n }
     }
@@ -179,14 +178,16 @@ public struct GroupStore: Equatable, Sendable {
         }
     }
 
-    /// Puts `key` at the end of `group` (created if new) and sets its alias. When `key` is already
-    /// in that group only the alias changes. Returns true if a group was created.
+    /// Puts `key` at the end of `group` (created if new; `other` untags it) and sets its alias. When
+    /// `key` is already in that group only the alias changes. Returns true if a group was created.
+    /// An alias names the window wherever it is, `other` included; an empty one clears it.
     @discardableResult
     public mutating func tag(_ key: WindowKey, into group: String, alias: String?) -> Bool {
         let name = group.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty { return false }
         if name.caseInsensitiveCompare(otherGroupName) == .orderedSame {
-            untag(key)
+            removeMembership(key)
+            setAlias(alias, of: key)
             return false
         }
         var created = false
@@ -204,14 +205,18 @@ public struct GroupStore: Equatable, Sendable {
             otherOrder.removeAll { $0 == key }
             members[target, default: []].append(key)
         }
-        let a = alias?.trimmingCharacters(in: .whitespacesAndNewlines)
-        aliases[key] = (a?.isEmpty == false) ? a : nil
+        setAlias(alias, of: key)
         return created
     }
 
+    private mutating func setAlias(_ alias: String?, of key: WindowKey) {
+        let a = alias?.trimmingCharacters(in: .whitespacesAndNewlines)
+        aliases[key] = (a?.isEmpty == false) ? a : nil
+    }
+
+    /// Back to `other`; the alias stays.
     public mutating func untag(_ key: WindowKey) {
         removeMembership(key)
-        aliases[key] = nil
     }
 
     /// Moves `key` to the previous/next group, or to `other` past the last one. With `visible`,
@@ -251,8 +256,7 @@ public struct GroupStore: Equatable, Sendable {
 
     /// One step along the flat order of the shown `columns` (list and strip): within its column a
     /// reorder; off an edge into the neighbouring column — at its start going forward, its end
-    /// going back. Forward past the last group with no `other` shown untags it. Keeps the alias
-    /// between groups (into `other` drops it, like `x`).
+    /// going back. Forward past the last group with no `other` shown untags it. Keeps the alias.
     public mutating func moveAlong(_ key: WindowKey, delta: Int, columns: [Column]) {
         guard let c = columns.firstIndex(where: { $0.items.contains { $0.key == key } }),
               let r = columns[c].items.firstIndex(where: { $0.key == key }) else { return }
@@ -266,7 +270,7 @@ public struct GroupStore: Equatable, Sendable {
 
     /// Drag and drop: puts `key` into `group` (nil = `other`) before `before`, or at the end.
     /// `shown` is that group's displayed order (`other` adopts it as its manual order). Keeps the
-    /// alias between groups; into `other` drops it, like `x`.
+    /// alias.
     public mutating func place(_ key: WindowKey, inGroup group: String?, before: WindowKey?, shown: [WindowKey]) {
         guard before != key else { return }
         if let group {
