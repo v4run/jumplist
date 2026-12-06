@@ -221,7 +221,7 @@ final class OverlayPanel {
     let cell = LayoutMetrics.stripCellWidth + LayoutMetrics.stripCellSpacing
     let sizes = positions.map { p -> CGFloat in
       guard p.row == 0 else { return cell }
-      let header = CGFloat(columns[p.col].name.count + 2) * 8
+      let header = CGFloat(columns[p.col].name.count + 2) * 9
       let icons = CGFloat(columns[p.col].items.count) * cell
       return cell + 2 * LayoutMetrics.stripClusterSpacing + 1
         + max(0, max(header, LayoutMetrics.stripMinCluster) - icons)

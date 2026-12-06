@@ -55,19 +55,20 @@ enum LayoutMetrics {
   static let listHeaderHeight: CGFloat = 24
   /// A row in the list (the row plus its spacing).
   static let listRowHeight: CGFloat = OverlayMetrics.rowHeight + OverlayMetrics.rowSpacing
-  /// Strip: icon size, one icon cell (tile padding included) and the gap between cells.
-  static let stripIcon: CGFloat = 44
-  static let stripCellWidth: CGFloat = stripIcon + 8
-  static let stripCellSpacing: CGFloat = 4
+  /// Strip: icon size (⌘⇥'s), one icon cell (tile padding included) and the gap between cells.
+  static let stripIcon: CGFloat = 96
+  static let stripCellWidth: CGFloat = stripIcon + 16
+  static let stripCellSpacing: CGFloat = 6
   /// Strip: gap on each side of the divider between clusters.
-  static let stripClusterSpacing: CGFloat = 14
-  static let stripHeaderHeight: CGFloat = 14
+  static let stripClusterSpacing: CGFloat = 16
+  static let stripHeaderHeight: CGFloat = 16
   /// Strip: a cluster's narrowest width (so short headers like "2 COMMS" fit over one icon).
-  static let stripMinCluster: CGFloat = 64
+  static let stripMinCluster: CGFloat = 112
   /// Strip: an edge "◂ n more" label and its gap.
   static let stripMoreWidth: CGFloat = 84
 
-  static func stripCellHeight(chips: Bool) -> CGFloat { 4 + stripIcon + (chips ? 20 : 0) + 8 + 4 }
+  /// Padding, icon, chip (20 + 4 spacing), focus dot (4 + 4 spacing), padding.
+  static func stripCellHeight(chips: Bool) -> CGFloat { 8 + stripIcon + (chips ? 24 : 0) + 8 + 8 }
 }
 
 /// One line of the list layout: a section header (column index) or an item (column, row).
@@ -211,11 +212,11 @@ struct StripLayout: View {
       HStack(spacing: 5) {
         if let n = column.number {
           Text("\(n)")
-            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+            .font(.system(size: 11, weight: .semibold, design: .monospaced))
             .foregroundStyle(.tertiary)
         }
         Text(column.name.uppercased())
-          .font(.system(size: 10, weight: .semibold))
+          .font(.system(size: 11, weight: .semibold))
           .tracking(0.8)
           .foregroundStyle(isCurrent && !column.isOther ? AnyShapeStyle(Color.accentText) : AnyShapeStyle(.secondary))
           .lineLimit(1)
@@ -241,7 +242,7 @@ struct StripLayout: View {
       let rest = (item.subtitle?.isEmpty ?? true)
         ? Text("") : Text(" — " + item.subtitle!).foregroundStyle(.secondary)
       Text("\(name)\(rest)")
-        .font(.system(size: 14))
+        .font(.system(size: 15))
         .lineLimit(1)
         .truncationMode(.tail)
         .frame(maxWidth: .infinity)
@@ -264,13 +265,14 @@ struct StripLayout: View {
   }
 }
 
-/// One strip icon: the app icon on an accent tile when selected, its jump label under it, a dot
+/// One strip icon: the app icon on a grey ⌘⇥-style tile when selected, its jump label under it, a dot
 /// under that for the focused window, a small glyph for minimized/hidden/windowless/unresolved.
 private struct IconCell: View {
   let item: Item
   let isSelected: Bool
   let isFocused: Bool
   let showLabel: Bool
+  @Environment(\.colorScheme) private var scheme
 
   var body: some View {
     VStack(spacing: 4) {
@@ -281,20 +283,20 @@ private struct IconCell: View {
         .overlay(alignment: .bottomTrailing) {
           if let glyph = flagGlyphs(item).first {
             Image(systemName: glyph)
-              .font(.system(size: 10, weight: .semibold))
+              .font(.system(size: 14, weight: .semibold))
               .foregroundStyle(.primary)
-              .padding(2)
+              .padding(3)
               .background(Circle().fill(.regularMaterial))
           }
         }
         .opacity(item.flags.isEmpty ? 1 : 0.6)
       if showLabel {
         Text(item.label ?? "")
-          .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+          .font(.system(size: 13, weight: .semibold, design: .monospaced))
           .foregroundStyle(isSelected ? Color.white : Color.accentText)
-          .frame(width: OverlayMetrics.chipWidth, height: 16)
+          .frame(width: OverlayMetrics.chipWidth + 6, height: 20)
           .background(
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
               // Selected: an opaque accent chip, so white text reads on the translucent tile in
               // light mode too.
               .fill(item.label == nil ? Color.clear : (isSelected ? accent : accent.opacity(0.18)))
@@ -304,11 +306,12 @@ private struct IconCell: View {
         .fill(isFocused ? (isSelected ? Color.primary : accent) : Color.clear)
         .frame(width: 4, height: 4)
     }
-    .padding(4)
+    .padding(8)
     .frame(width: LayoutMetrics.stripCellWidth, height: LayoutMetrics.stripCellHeight(chips: showLabel))
     .background(
-      RoundedRectangle(cornerRadius: 12, style: .continuous)
-        .fill(isSelected ? accent.opacity(0.45) : Color.clear)
+      // ⌘⇥'s selection: a neutral grey tile (white in dark, black in light), not the accent.
+      RoundedRectangle(cornerRadius: 18, style: .continuous)
+        .fill(isSelected ? Color.primary.opacity(scheme == .dark ? 0.16 : 0.10) : Color.clear)
     )
   }
 }

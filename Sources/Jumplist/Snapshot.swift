@@ -150,10 +150,25 @@ enum Snapshot {
       listNormal.layout = layout
       shot(listNormal, groups, layout.rawValue)
       panel.appearance = NSAppearance(named: .aqua)
-      shot(top, groups, layout.rawValue + "-light")
+      var topLayout = top
+      topLayout.layout = layout
+      shot(topLayout, groups, layout.rawValue + "-light")
       panel.appearance = nil
     }
     shot(tag, groups, "strip-tag")
+    // The user's setup: strip, only "other", key hints off.
+    var stripNarrow = OverlayState(
+      columns: labeled(narrowColumns, with: book), groupNames: [], selecting: key(1, 103), jumpLabels: true)
+    stripNarrow.layout = .strip
+    panel.showHints = false
+    shot(stripNarrow, [], "strip-narrow-nohints")
+    panel.appearance = NSAppearance(named: .aqua)
+    shot(stripNarrow, [], "strip-narrow-light")
+    panel.appearance = nil
+    var stripHelp = stripNarrow
+    _ = stripHelp.handle(.char("?"))
+    shot(stripHelp, [], "strip-help")
+    panel.showHints = true
     panel.layout = .columns
     panel.hide()
     let hud = HudPanel()
