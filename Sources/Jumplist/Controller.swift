@@ -115,6 +115,9 @@ final class Controller {
         DispatchQueue.main.async { MainActor.assumeIsolated { self?.tapWasDisabled() } }
       })
     self.tap = tap
+    panel.onPress = { [weak self] in self?.overlayPressed() }
+    panel.onClick = { [weak self] key in self?.overlayClicked(key) }
+    panel.onDrop = { [weak self] key, target in self?.overlayDropped(key, target) }
     hotkeysAvailable = tap.start()
     if !hotkeysAvailable {
       log.error("event tap unavailable; hotkeys disabled, retrying")
@@ -581,6 +584,29 @@ final class Controller {
     handleOverlayKey(.enter)
   }
 
+  /// The mouse touched the overlay: from now on releasing a held chord doesn't switch.
+  private func overlayPressed() {
+    guard var state = overlay else { return }
+    state.pin()
+    overlay = state
+  }
+
+  /// A click on a window switches to it, like ⏎ (normal mode only; checked by the panel).
+  private func overlayClicked(_ key: WindowKey) {
+    guard overlay != nil else { return }
+    apply(.switchTo(key))
+  }
+
+  /// A window dropped at `target`: moved there, and selected.
+  private func overlayDropped(_ key: WindowKey, _ target: DropTarget) {
+    guard overlay != nil else { return }
+    apply(.place(key, group: target.group, before: target.before))
+    guard var state = overlay else { return }
+    state.select(key)
+    overlay = state
+    panel.update(state, groupNames: store.groupNames)
+  }
+
   private func handleOverlayEvent(_ event: CGEvent) {
     // Keys queued before a hide are dropped.
     guard overlay != nil, let key = Self.overlayKey(for: event) else { return }
@@ -589,6 +615,11 @@ final class Controller {
 
   private func handleOverlayKey(_ key: OverlayKey) {
     guard var state = overlay else { return }
+    // While dragging, Esc cancels the drag and every other key is ignored.
+    if panel.isDragging {
+      if key == .escape { panel.cancelDrag() }
+      return
+    }
     let effect = state.handle(key)
     overlay = state
     if state.keepsOpen { showPanelNow() }  // a mode needs the panel, even within the delay
@@ -621,6 +652,10 @@ final class Controller {
         let shown = Set(columns().filter { !$0.isOther }.map(\.name))
         store.moveToAdjacentGroup(key, delta: delta, visible: shown)
       }
+      regrouped(key)
+    case .place(let key, let group, let before):
+      let shown = columns().first { dropGroup($0) == group }?.items.map(\.key) ?? []
+      if present.contains(key) { store.place(key, inGroup: group, before: before, shown: shown) }
       regrouped(key)
     case .reorder(let key, let delta):
       let other = columns().first(where: \.isOther)?.items.map(\.key) ?? []

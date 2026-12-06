@@ -156,6 +156,55 @@ enum Snapshot {
       panel.appearance = nil
     }
     shot(tag, groups, "strip-tag")
+    // Drag and drop through synthetic mouse events: mid-drag (marker + ghost), then the drop.
+    func dragShots(_ layout: OverlayLayout, _ state: OverlayState, _ dragStore: GroupStore, _ insts: [Instance], from: WindowKey,
+                   to: WindowKey, firstHalf: Bool, _ suffix: String) {
+      var dropped = dragStore
+      panel.layout = layout
+      var st = state
+      st.layout = layout
+      panel.onDrop = { key, target in
+        let shownKeys = dropped.columns(for: insts).first { dropGroup($0) == target.group }?.items.map(\.key) ?? []
+        dropped.place(key, inGroup: target.group, before: target.before, shown: shownKeys)
+        print("snapshot: drop \(key.pid)/\(key.windowID ?? 0) into \(target.group ?? "other") before \(target.before.map { "\($0.pid)/\($0.windowID ?? 0)" } ?? "end")")
+      }
+      panel.hide()
+      panel.show(st, groupNames: dragStore.groupNames, focusedKey: focused)
+      spin(0.4)
+      guard let a = panel.itemFrame(from), let b = panel.itemFrame(to) else {
+        return print("snapshot: no frames for drag \(suffix)")
+      }
+      let target = layout == .strip
+        ? CGPoint(x: firstHalf ? b.minX + 6 : b.maxX - 6, y: b.midY)
+        : CGPoint(x: b.midX, y: firstHalf ? b.minY + 4 : b.maxY - 4)
+      panel.simulateMouse(.leftMouseDown, at: CGPoint(x: a.midX, y: a.midY))
+      panel.simulateMouse(.leftMouseDragged, at: CGPoint(x: a.midX + 10, y: a.midY + 10))
+      panel.simulateMouse(.leftMouseDragged, at: target)
+      capture(URL(fileURLWithPath: stem + "-drag-" + suffix + ".png"))
+      panel.simulateMouse(.leftMouseUp, at: target)
+      var after = OverlayState(
+        columns: labeled(dropped.columns(for: insts), with: book), groupNames: dropped.groupNames,
+        selecting: from, jumpLabels: true)
+      after.layout = layout
+      panel.hide()
+      panel.show(after, groupNames: dropped.groupNames, focusedKey: focused)
+      capture(URL(fileURLWithPath: stem + "-drop-" + suffix + ".png"))
+      panel.onDrop = nil
+    }
+    let dragBase = OverlayState(columns: columns, groupNames: groups, selecting: key(1, 103), jumpLabels: true)
+    // Chrome "New Tab" (api, first) dropped before Slack (comms, first).
+    dragShots(.strip, dragBase, store, instances, from: key(0, 101), to: key(2, 104), firstHalf: true, "strip")
+    dragShots(.columns, dragBase, store, instances, from: key(0, 101), to: key(2, 104), firstHalf: true, "columns")
+    dragShots(.list, dragBase, store, instances, from: key(0, 101), to: key(2, 104), firstHalf: false, "list")
+    // The user's setup: one group (other), reorder the first icon to after the third.
+    let narrowStore = GroupStore(groupNames: [])
+    let narrowState = OverlayState(
+      columns: labeled(narrowStore.columns(for: narrowInstances), with: book), groupNames: [], selecting: key(1, 103),
+      jumpLabels: true)
+    panel.showHints = false
+    dragShots(.strip, narrowState, narrowStore, narrowInstances, from: key(0, 101), to: key(2, 104), firstHalf: false, "strip-narrow")
+    panel.showHints = true
+    panel.layout = .strip
     // The user's setup: strip, only "other", key hints off.
     var stripNarrow = OverlayState(
       columns: labeled(narrowColumns, with: book), groupNames: [], selecting: key(1, 103), jumpLabels: true)

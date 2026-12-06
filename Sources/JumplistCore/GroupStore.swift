@@ -264,6 +264,27 @@ public struct GroupStore: Equatable, Sendable {
         }
     }
 
+    /// Drag and drop: puts `key` into `group` (nil = `other`) before `before`, or at the end.
+    /// `shown` is that group's displayed order (`other` adopts it as its manual order). Keeps the
+    /// alias between groups; into `other` drops it, like `x`.
+    public mutating func place(_ key: WindowKey, inGroup group: String?, before: WindowKey?, shown: [WindowKey]) {
+        guard before != key else { return }
+        if let group {
+            tag(key, into: group, alias: aliases[key])
+            guard let name = canonical(group), var list = members[name] else { return }
+            list.removeAll { $0 == key }
+            let at = before.flatMap { list.firstIndex(of: $0) } ?? list.count
+            list.insert(key, at: at)
+            members[name] = list
+        } else {
+            if self.group(of: key) != nil { untag(key) }
+            var list = shown.filter { $0 != key }
+            let at = before.flatMap { list.firstIndex(of: $0) } ?? list.count
+            list.insert(key, at: at)
+            otherOrder = list
+        }
+    }
+
     /// Moves `key` to the start of the previous/next shown column (list `H`/`L`, strip `J`/`K`).
     public mutating func moveToNeighbourStart(_ key: WindowKey, delta: Int, columns: [Column]) {
         guard let c = columns.firstIndex(where: { $0.items.contains { $0.key == key } }) else { return }

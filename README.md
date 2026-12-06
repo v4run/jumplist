@@ -370,6 +370,14 @@ That order, like group memberships, lasts until Jumplist quits.
 and rewrites the `groups` line to match. It never brings back a window that has since closed,
 and the undo history is cleared when the config reloads from disk.
 
+**Mouse.** Click a window to switch to it (like Enter). Drag a row (or an icon in the strip) to
+rearrange: a line (between rows) or a bar (between icons) marks where it will land, and dropping
+puts it there — in its group, another group, or `other`. Dropping on a group's header or empty
+space puts it at that group's end. Esc or dropping outside the overlay cancels; `u` undoes a
+drop. Mouse actions work in normal mode only (no dragging while filtering), and touching the
+overlay with the mouse keeps it open when you then release a held ⌥. Dragging doesn't scroll
+past `n more` and can't create a group (use `t`).
+
 You can keep holding ⌥ after ⌥⇥. The keys still work, so ⌥J acts as `j`. ⌘-chords are ignored.
 
 **Filter mode** (`/`): typing fuzzy-matches app names, subtitles and group names in every column.

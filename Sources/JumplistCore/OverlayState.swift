@@ -8,6 +8,8 @@ public enum OverlayEffect: Equatable, Sendable {
     case untag(WindowKey)
     case moveGroup(WindowKey, delta: Int)
     case reorder(WindowKey, delta: Int)
+    /// Drag and drop: into `group` (nil = `other`) before `before`, or at its end.
+    case place(WindowKey, group: String?, before: WindowKey?)
     /// List/strip: one step along the flat order, crossing into the neighbouring group.
     case moveAlong(WindowKey, delta: Int)
     /// List/strip: to the start of the previous/next shown group (or `other`).
@@ -104,6 +106,16 @@ public struct OverlayState: Equatable, Sendable {
             }
             return nil
         }
+    }
+
+    /// The mouse touched the overlay: a held chord's release no longer switches.
+    public mutating func pin() { keepsOpen = true }
+
+    /// Selects `key` if shown (a dragged window keeps the selection).
+    public mutating func select(_ key: WindowKey) {
+        guard let pos = Self.position(of: key, in: visibleColumns) else { return }
+        col = pos.col
+        row = pos.row
     }
 
     public mutating func refresh(columns newColumns: [Column], groupNames newNames: [String]) {

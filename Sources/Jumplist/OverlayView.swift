@@ -31,6 +31,10 @@ final class OverlayModel {
   var hideGroupHeaders = false
   /// `[ui] mode_badge`: false hides the NORMAL badge.
   var showModeBadge = true
+  /// A mouse drag in progress (see `OverlayHostingView`).
+  var drag: OverlayDrag?
+  /// Item and group frames for the mouse tracking (not observed).
+  @ObservationIgnored let frames = FrameStore()
   /// Reduce Transparency: an opaque window background replaces the material.
   var reduceTransparency = false
   #if DEBUG
@@ -138,6 +142,13 @@ struct OverlayView: View {
     .padding(OverlayMetrics.panelPadding)
     .panelChrome(cornerRadius: OverlayMetrics.cornerRadius, reduceTransparency: model.reduceTransparency)
     .fixedSize()
+    .overlay(alignment: .topLeading) {
+      if let drag = model.drag, let item = columns.lazy.flatMap(\.items).first(where: { $0.key == drag.key }) {
+        DragGhost(item: item).position(drag.point)
+      }
+    }
+    .coordinateSpace(.named(overlaySpace))
+    .environment(\.frameStore, model.frames)
   }
 
   /// Columns `window` (absolute indices), so `isCurrent` compares against `state.col`.
@@ -151,8 +162,9 @@ struct OverlayView: View {
           selectedRow: index == state.col ? state.row : nil, focusedKey: model.focusedKey,
           width: model.columnWidth,
           rows: model.rowWindows[column.name] ?? .all(column.items.count), showLabels: chips,
-          showHeader: !model.hideGroupHeaders
+          showHeader: !model.hideGroupHeaders, drag: model.drag
         )
+        .reportsGroupFrame(column)
       }
     }
   }
@@ -192,6 +204,7 @@ private struct ColumnView: View {
   let rows: RowWindow
   let showLabels: Bool
   let showHeader: Bool
+  let drag: OverlayDrag?
 
   var body: some View {
     let selectedKey = selectedRow.flatMap { column.items.indices.contains($0) ? column.items[$0].key : nil }
@@ -200,10 +213,13 @@ private struct ColumnView: View {
       if showHeader { header }
       VStack(alignment: .leading, spacing: OverlayMetrics.rowSpacing) {
         if rows.hiddenAbove > 0 { more("▴ \(rows.hiddenAbove) more") }
+        let shown = column.items[range].map(\.key)
         ForEach(column.items[range], id: \.key) { item in
           RowView(
             item: item, isSelected: item.key == selectedKey, isFocused: item.key == focusedKey,
             showLabel: showLabels)
+          .reportsFrame(of: item.key)
+          .dragDecoration(item, in: column, shown: shown, drag: drag, axis: .vertical)
         }
         if rows.hiddenBelow > 0 { more("\(rows.hiddenBelow) more ▾") }
       }

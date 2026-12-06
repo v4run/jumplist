@@ -22,7 +22,7 @@ func screenForFrame(_ frame: CGRect?) -> NSScreen? {
 final class OverlayPanel {
   private let panel: NSPanel
   private let model: OverlayModel
-  private let hosting: NSHostingView<OverlayView>
+  private let hosting: OverlayHostingView
   /// The frosted material the hosting view sits in (the panel's content view).
   private let material: NSVisualEffectView
   /// Screen chosen at `show`; updates re-center on it rather than chasing the mouse.
@@ -68,7 +68,8 @@ final class OverlayPanel {
     panel.becomesKeyOnlyIfNeeded = true
     panel.animationBehavior = .none
 
-    let hosting = NSHostingView(rootView: OverlayView(model: model))
+    let hosting = OverlayHostingView(rootView: OverlayView(model: model))
+    hosting.model = model
     hosting.sizingOptions = [.intrinsicContentSize]  // `render` sizes the panel to fit
     let material = PanelMaterial.host(hosting, cornerRadius: OverlayMetrics.cornerRadius)
     panel.contentView = material
@@ -110,8 +111,28 @@ final class OverlayPanel {
   }
 
   func hide() {
+    hosting.cancelDrag()
     panel.orderOut(nil)
   }
+
+  /// Mouse: a press anywhere in the overlay, a click on a window, a drop.
+  var onPress: (() -> Void)? {
+    get { hosting.onPress }
+    set { hosting.onPress = newValue }
+  }
+  var onClick: ((WindowKey) -> Void)? {
+    get { hosting.onClick }
+    set { hosting.onClick = newValue }
+  }
+  var onDrop: ((WindowKey, DropTarget) -> Void)? {
+    get { hosting.onDrop }
+    set { hosting.onDrop = newValue }
+  }
+  var isDragging: Bool { hosting.isDragging }
+  #if DEBUG
+    var hostingForSnapshots: OverlayHostingView { hosting }
+  #endif
+  func cancelDrag() { hosting.cancelDrag() }
 
   private func render(_ state: OverlayState, groupNames: [String]) {
     let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
@@ -306,3 +327,25 @@ struct RowWindow: Equatable {
     return RowWindow(first: f, count: min(k, total - f), total: total)
   }
 }
+
+#if DEBUG
+  extension OverlayPanel {
+    /// Snapshots: an item's drawn frame (overlay space).
+    func itemFrame(_ key: WindowKey) -> CGRect? { hostingForSnapshots.model.frames.items[key] }
+
+    /// Snapshots: feeds a synthetic left-mouse event at `p` (overlay space) to the hosting view.
+    func simulateMouse(_ type: NSEvent.EventType, at p: CGPoint) {
+      let view = hostingForSnapshots
+      let local = view.isFlipped ? p : CGPoint(x: p.x, y: view.bounds.height - p.y)
+      guard let event = NSEvent.mouseEvent(
+        with: type, location: view.convert(local, to: nil), modifierFlags: [], timestamp: 0,
+        windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+      else { return }
+      switch type {
+      case .leftMouseDown: view.mouseDown(with: event)
+      case .leftMouseDragged: view.mouseDragged(with: event)
+      default: view.mouseUp(with: event)
+      }
+    }
+  }
+#endif

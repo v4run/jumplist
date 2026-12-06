@@ -121,18 +121,23 @@ struct ListLayout: View {
       if above > 0 { more("▴ \(above) more") }
       // Scrolled into a section: its header stays on top.
       if !model.hideGroupHeaders, let first = range.first, case .item(let c, _) = entries[first] {
-        header(columns[c], isCurrent: c == state.col)
+        header(columns[c], isCurrent: c == state.col).reportsGroupFrame(columns[c])
       }
       ForEach(entries[range], id: \.self) { entry in
         switch entry {
         case .header(let c):
-          header(columns[c], isCurrent: c == state.col)
+          header(columns[c], isCurrent: c == state.col).reportsGroupFrame(columns[c])
         case .item(let c, let r):
           let item = columns[c].items[r]
+          let shown = entries[range].compactMap { e -> WindowKey? in
+            if case .item(let ec, let er) = e, ec == c { return columns[c].items[er].key } else { return nil }
+          }
           RowView(
             item: item, isSelected: item.key == selectedKey, isFocused: item.key == model.focusedKey,
             showLabel: chips
           )
+          .reportsFrame(of: item.key)
+          .dragDecoration(item, in: columns[c], shown: shown, drag: model.drag, axis: .vertical)
           .padding(.bottom, OverlayMetrics.rowSpacing)
         }
       }
@@ -228,15 +233,19 @@ struct StripLayout: View {
       }
       .frame(height: LayoutMetrics.stripHeaderHeight) }
       HStack(spacing: LayoutMetrics.stripCellSpacing) {
+        let shown = rows.map { column.items[$0].key }
         ForEach(rows, id: \.self) { r in
           let item = column.items[r]
           IconCell(
             item: item, isSelected: isCurrent && r == state.row, isFocused: item.key == model.focusedKey,
             showLabel: chips)
+          .reportsFrame(of: item.key)
+          .dragDecoration(item, in: column, shown: shown, drag: model.drag, axis: .horizontal)
         }
       }
     }
     .frame(minWidth: LayoutMetrics.stripMinCluster)
+    .reportsGroupFrame(column)
   }
 
   /// `Ghostty — ~/src/api`, centred; never widens the panel (it sits in an overlay).
