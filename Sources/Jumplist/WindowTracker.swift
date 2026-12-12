@@ -80,7 +80,10 @@ final class WindowTracker {
     }
 
     workspace.onLaunch = { [weak self] app in self?.track(app) }
-    workspace.onTerminate = { [weak self] pid in self?.untrack(pid) }
+    workspace.onTerminate = { [weak self] pid in
+      self?.untrack(pid)
+      self?.dropExitedApps()  // the notice can carry no usable PID for a short-lived app
+    }
     workspace.onActivate = { [weak self] app in self?.activated(app) }
     workspace.onSpaceChange = { [weak self] in self?.resyncAll() }
     workspace.onHiddenChange = { [weak self] pid, hidden in self?.hiddenChanged(pid, hidden) }
@@ -148,7 +151,8 @@ final class WindowTracker {
   // MARK: Workspace events
 
   private func track(_ app: AppInfo) {
-    guard apps[app.pid] == nil else { return }
+    // A late notice (e.g. activation) for an app that has already quit must not bring it back.
+    guard apps[app.pid] == nil, Self.isRunning(app.pid) else { return }
     apps[app.pid] = app
     if app.isHidden { hiddenPIDs.insert(app.pid) }
     observers.add(pid: app.pid)
@@ -171,8 +175,25 @@ final class WindowTracker {
     onChange?()
   }
 
+  /// Whether `pid` is still a live app process.
+  private static func isRunning(_ pid: Int32) -> Bool {
+    guard pid > 0, let app = NSRunningApplication(processIdentifier: pid) else { return false }
+    return !app.isTerminated
+  }
+
+  /// Untracks apps whose process is gone. Quitting is only reported by a notification, and a
+  /// missed or unusable one (short-lived helpers, e.g. an auth prompt) would otherwise leave the
+  /// app listed, windowless, for good. A handful of lookups: cheap enough for every overlay.
+  func dropExitedApps() {
+    for pid in apps.keys where !Self.isRunning(pid) {
+      log.notice("pid \(pid) exited without a terminate notice; untracking")
+      untrack(pid)
+    }
+  }
+
   /// App activation: the focused window is that app's, read off main; also re-syncs its windows.
   private func activated(_ app: AppInfo) {
+    dropExitedApps()
     track(app)  // an app may turn regular after launch
     frontmostPID = app.pid
     onActivate?(app.pid)
@@ -202,6 +223,7 @@ final class WindowTracker {
   }
 
   private func resyncAll() {
+    dropExitedApps()
     log.debug("space changed; re-enumerating \(self.apps.count) apps")
     enumerator.request(Array(apps.keys))
   }

@@ -553,6 +553,7 @@ final class Controller {
       return
     }
     hud.hide()
+    tracker.dropExitedApps()
     let cols = columns()
     let holding = tapState.withLock { s in
       // The tap claimed the keyboard (and set up the hold) for a chord press; any other way of
